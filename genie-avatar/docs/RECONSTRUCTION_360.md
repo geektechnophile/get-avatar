@@ -1,0 +1,88 @@
+# Master images, reconstruction spec, and the 360° constructor
+
+Everything the figure is drawn from, and where the spec lands in code.
+
+## Source of truth (master images)
+
+| File | What it is | Used by |
+|---|---|---|
+| `assets/source/fit_me_mascot.png` (1664×2496) | The featureless fog body: shoulders, arms, curling tail, **no face**. The clean body master. | Reference for the body volume; the shipped pipeline derives the same body from the faced master below and holes out the face area for the face mesh (`build_volume.py`), so the body pixels are equivalent. |
+| `assets/source/genie_face_master.png` (1024×1536, = repo-root `assets/Whimsical Blue Smoke Genie.png`) | The same body **with the mascot face**: tall cyan oval eyes, arched brows, wide open smile. | `tools/assets/face_mesh.py` traces the eye/mouth/brow outlines from it; `build_volume.py` paints the body/arms from it; `build_poster.py` makes the loading picture. |
+| `assets/source/turnaround.png` (1493×640) | Six-angle turnaround (0°, 45°, 90°, 135°, 180°, 270°) — spec block 06 below. | `build_volume.py` side paintings, so the figure reads from every side. |
+| `assets/source/view_back.png` | Back view painting. | `build_volume.py` back painting. |
+| `assets/source/depth.png` (= repo-root `assets/Depth Map.png`) | Depth/relief map. | `build_volume.py` relief and arm placement in depth. |
+| `assets/source/curl.png` (= repo-root `assets/Tileable Curl.png`) | Tileable curl-noise field. | `build_textures.py` → `curl.ktx2`, sampled by every smoke shader (`src/gl/smoke.ts`). |
+
+Rebuild the shipped model/textures from these with `npm run assets` (needs Python
+NumPy/SciPy/OpenCV/scikit-image/xatlas and the KTX-Software `ktx` tool). The runtime
+changes described below are shader/preset/camera code and do **not** need a rebuild.
+
+## The 35-block reconstruction spec
+
+`../../assets/fitme_mascot_3d_reconstruction_spec.html` (repo root) contains 35
+transparent SVG blocks in five sets (A Mesh, B Rig, C Morph, D Layers, E Sync).
+Extract them any time with:
+
+    python3 tools/assets/extract_reconstruction.py
+
+That writes `assets/reconstruction/<num>_<key>.svg` (gitignored, ~7.5 MB) and
+`assets/reconstruction/manifest.json` (tracked: titles, notes, bullets, and the
+implementation file for each block). The per-block mapping is in `APP` in the
+script and summarised here by set:
+
+- **Set A · Mesh (01–08)** — `tools/assets/build_volume.py` (sphere proxy → marching
+  cubes, split body/arms, tapered tail) and `build_model.py` (one skeleton).
+  Density shells are `src/gl/smoke.ts`: an opaque-painted core plus up to ten
+  translucent shells by detail tier (`src/gl/renderer.ts`).
+- **Set B · Rig (09–15)** — the 30-bone skeleton in `build_model.py` (spine spline,
+  chest core, two-bone arms, 12-segment tail) driven by spring wisps in
+  `src/gl/rig.ts`; hover/buoyancy is the `HOVER` offsets in `src/core/presets.ts`.
+- **Set C · Morph (16–21)** — expressions are `MOODS` in `src/core/presets.ts` over
+  the 52 ARKit morphs traced in `tools/assets/face_mesh.py`; gaze and the vocal
+  cavity are painted in `src/gl/face.ts` (see below).
+- **Set D · Layers (22–28)** — the engine's layer order in `src/core/engine.ts`:
+  base clip → mood → speech visemes → head/gaze, with secondary spring motion in
+  `rig.ts` on top.
+- **Set E · Sync (29–35)** — `src/core/controller.ts` timing, `src/core/visemes.ts`
+  plus measured HeadAudio visemes, and gesture strokes landing on their words
+  (`STROKE` in `presets.ts`).
+
+## Mascot eyes and mouth
+
+The face geometry (eye openings, lids, lips, brows) was already traced from
+`genie_face_master.png`; what read as "not the mascot" was the *painting* and the
+resting expression. Both now follow the master:
+
+- **Eyes** (`src/gl/face.ts`, sizes in `src/core/mascotFace.ts`): the iris fills the
+  traced opening (radius 19 sheet px, was 15.2), tall oval, vivid cyan bowl with a
+  deep-blue rim, a large dark pupil (9.6 px), a big soft window highlight plus a
+  small sparkle, and a much lighter lid shadow at rest so the tall iris reads.
+  The beat of the eye follows the gaze; blinks still close real lid geometry.
+- **Mouth**: the cavity is a lit navy→violet volume instead of a near-black slit,
+  the upper teeth are bright white and show from a slight opening, and the resting
+  expression (`MOODS.neutral` in `presets.ts`) is the master's wide smile —
+  `mouthSmile .62`, `jawOpen .2`, arched brows, slightly wide eyes — instead of a
+  closed thin line. Speech still owns the mouth while talking.
+
+## 3D cinematic 360° view constructor
+
+`src/ui/View360.tsx` (in the "Look at it from any side" chapter), with its rules in
+`src/core/view360.ts` and the camera work in the `Rail` component of
+`src/gl/Scene.tsx`:
+
+- **Six spec angles** from block 06 — Front 0°, Front-left 45°, Left side 90°,
+  Back-left 135°, Back 180°, Right side 270° — each gliding the camera the short
+  way round on top of the scroll azimuth. Plus free drag-orbit (mouse/touch) and
+  the existing scroll-driven cinematic stops.
+- **Cinematic turntable**: 20°/s at full motion (a revolution in 18 s), scaled by
+  the Motion setting so Calm/Reduced turn slower; dragging or gliding to a preset
+  pauses it, and changing chapter stops it.
+- **Zoom**: 62–155 % of the chapter distance, damped in the Rail.
+- **Inspection behaviour**: while speaking, the genie turns to face the camera
+  only near the front (`HOME_ARC`); from the side or back it keeps its authored
+  front so the back/side views stay inspectable.
+- **Cinematic grade** (`src/gl/post.ts`): stronger bloom for the luminous eyes and
+  chest glow, deeper vignette, film grain.
+
+The angle readout is polled from `live.orbit` a few times a second, so it never
+re-renders React per frame.

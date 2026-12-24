@@ -1,5 +1,5 @@
 # Genie avatar
-A talking smoke genie, built from `assets/source/fit_me_mascot.png`. Next.js 16, React 19, Zustand, Three.js (WebGPU, falls back to WebGL 2), React Three Fiber, GSAP ScrollTrigger, Lenis.
+A talking smoke genie, built from the master images in `assets/source/` — `fit_me_mascot.png` (featureless body) and `genie_face_master.png` (the mascot face) — following the 35-block 3D reconstruction spec in the repo-root `assets/fitme_mascot_3d_reconstruction_spec.html`. See `docs/RECONSTRUCTION_360.md` for the full lineage, the mascot eyes/mouth, and the 360° view constructor. Next.js 16, React 19, Zustand, Three.js (WebGPU, falls back to WebGL 2), React Three Fiber, GSAP ScrollTrigger, Lenis.
 
     npm install
     npm run dev          # http://localhost:4180
@@ -29,14 +29,20 @@ Sources are lossless PNG in `assets/`. The browser only gets KTX2 for 3D texture
 
 | File | Format | Colour |
 |---|---|---|
-| `mascot_body`, `mascot_arms` | UASTC + Zstd | sRGB |
+| `genie_color`, `genie_face` | UASTC + Zstd | sRGB |
 | `puff` | ETC1S | sRGB |
-| `flow` | UASTC + Zstd | linear |
+| `curl` | UASTC + Zstd | linear |
 | `noise` | rgba8 + Zstd | linear |
 
-`genie.glb` is Meshopt-compressed: 26 bones, 52 ARKit blendshapes, 13 clips. `poster.webp` and the icons are ordinary web images, not 3D textures.
+`genie.glb` is Meshopt-compressed: 30 bones, 52 ARKit blendshapes, 13 clips.
+
+The 35 reconstruction-spec SVGs are extracted (not shipped) by `python3 tools/assets/extract_reconstruction.py` into `assets/reconstruction/`; the tracked `manifest.json` there maps each block to its implementation. `poster.webp` and the icons are ordinary web images, not 3D textures.
 
 To rebuild after changing the master: `npm run assets`. Needs Python with NumPy, SciPy, OpenCV and scikit-image, and the `ktx` tool from KTX-Software 4.4 (set `KTX=/path/to/ktx`).
+
+## 360° view
+
+Drag anywhere to orbit. In the "Look at it from any side" chapter, the 360° constructor offers the spec's six turnaround angles (0°/45°/90°/135°/180°/270°), a cinematic auto-turntable, and zoom; rules live in `src/core/view360.ts`. While speaking, the genie faces you only near the front, so side/back views stay inspectable.
 
 ## Detail levels
 Chosen by measured speed, or set by hand in Settings: high 40,000 particles with bloom, medium 14,000 with bloom, low 3,500 without.

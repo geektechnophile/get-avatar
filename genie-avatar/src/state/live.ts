@@ -3,8 +3,9 @@ export const live = {
   pointer: { x: 0, y: 0, active: false },
   /** Written by GSAP ScrollTrigger, read by the camera and the particles. az and el in degrees. */
   scroll: { az: 0, el: 1, dist: 4.3, y: 0, side: .62, scatter: 0, progress: 0 },
-  /** Turned by dragging, in degrees, on top of the scroll position. goal: a side to glide to. */
-  orbit: { yaw: 0, pitch: 0, speed: 0, held: false, goal: null as number | null },
+  /** Turned by dragging, in degrees, on top of the scroll position. goal: a side to glide to.
+   *  auto: the 360° constructor's cinematic turntable. zoom: distance multiplier (see core/view360). */
+  orbit: { yaw: 0, pitch: 0, speed: 0, held: false, goal: null as number | null, auto: false, zoom: 1 },
   /** How far the genie itself has turned toward the viewer. Radians. */
   turn: 0,
   fps: 0, particles: 0, frame: 0, source: 'none',

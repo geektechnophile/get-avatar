@@ -41,7 +41,7 @@ export class GenieRig {
       Q.setFromUnitVectors(B, C); par.getWorldQuaternion(P); b.quaternion.premultiply(R.copy(P).invert().multiply(Q).multiply(P)); b.updateMatrixWorld(true);
     } this.fresh = false;
     // ---- layers 2 and 3: blendshapes, already mixed by the engine
-    this.faceMesh.morphTargetInfluences!.splice(0, 52, ...f.face); face.gaze.value.set(f.gaze[0], f.gaze[1]); face.pupil.value = f.pupil; face.blush.value = f.blush; face.open.value = this.gap(f.face); face.lid.value = Math.max(f.face[LID]!, f.face[LID + 1]!) + .3 * f.face[SQUINT]!; face.teeth.value = 1 - Math.min(1, f.face[OPENERS[3]!]! * 1.5); face.glow.value = 1 + f.voice * .25;
+    this.faceMesh.morphTargetInfluences!.splice(0, 52, ...f.face); face.gaze.value.set(f.gaze[0], f.gaze[1]); face.pupil.value = f.pupil; face.blush.value = f.blush; face.open.value = this.gap(f.face); face.lid.value = Math.max(f.face[LID]!, f.face[LID + 1]!) + .3 * f.face[SQUINT]!; face.teeth.value = 1 - Math.min(1, f.face[OPENERS[3]!]! * 1.5); face.glow.value = 1.12 + f.voice * .3;      // the mascot eyes are luminous at rest; the voice lifts them further
     // ---- shared smoke controls
     A.setFromMatrixPosition(this.bones.get('Chest')!.matrixWorld); B.copy(A).sub(this.last).divideScalar(Math.max(dt, .004)); this.last.copy(A); this.speed.lerp(B, 1 - Math.exp(-dt / .18)); smoke.push.value.copy(this.speed).multiplyScalar(-.09).clampLength(0, .16); smoke.energy.value = f.energy; smoke.voice.value = f.voice; smoke.tint.value.setRGB(...f.tint); smoke.motion.value = motion; smoke.clock.value += dt * (.4 + .6 * motion) * (.6 + .4 * f.energy);
   }

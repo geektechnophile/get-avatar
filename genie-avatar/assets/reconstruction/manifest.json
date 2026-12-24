@@ -1,0 +1,530 @@
+{
+ "source": "fitme_mascot_3d_reconstruction_spec.html",
+ "blocks": [
+  {
+   "num": "01",
+   "key": "vol_mesh",
+   "set": "Set A",
+   "title": "Full-Body Volumetric Proxy Mesh (VDB)",
+   "desc": "Half-shaded volumetric fog spirit paired with a clean low-poly quad proxy cage defining the simulation bounding shell and vortex tail topology.",
+   "bullets": [
+    "Low-poly quad proxy drives skeletal skinning before VDB voxelization",
+    "Open-volume outer envelope prevents harsh clipping on drifting wisps",
+    "Unified mesh topology spans broad shoulders down to curling tail tip",
+    "Compact proxy keeps real-time preview lightweight on local GPU"
+   ],
+   "file": "01_vol_mesh.svg",
+   "app": "tools/assets/build_volume.py + build_model.py: sphere proxy, marching cubes, one skeleton"
+  },
+  {
+   "num": "02",
+   "key": "head_plume",
+   "set": "Set A",
+   "title": "Amorphous Head Plume & Flow-Field",
+   "desc": "Close-up density iso-contour breakdown showing how the featureless foggy head crown forms soft misty impressions with zero solid facial anatomy.",
+   "bullets": [
+    "Zero eyes, nose, or lips geometry — purely layered vapor density gradients",
+    "Concentric cyan iso-contours define inner bright core vs outer mist",
+    "Magenta curl-flow splines guide upward drifting plume tendrils",
+    "512³ voxel-equivalent density profile for crisp close-up silhouettes"
+   ],
+   "file": "02_head_plume.svg",
+   "app": "build_volume.py crown cone; src/gl/smoke.ts curl field on the plume"
+  },
+  {
+   "num": "03",
+   "key": "proportions",
+   "set": "Set A",
+   "title": "Silhouette Proportions & Taper Blueprint",
+   "desc": "Calibrated floating scale grid anchoring height, shoulder span, waist-to-tail taper ratio, and sinusoidal centerline spine curvature.",
+   "bullets": [
+    "Proportioned broad upper torso tapering cleanly into curling tail vortex",
+    "Shoulder-to-waist ratio preserves friendly, welcoming spirit silhouette",
+    "Spine-axis spline curvature guides balanced weightless floating pose",
+    "Standardized metric grid keeps all 360° angles locked in scale"
+   ],
+   "file": "03_proportions.svg",
+   "app": "tools/assets/common.py sheet units; build_volume.py taper curves"
+  },
+  {
+   "num": "04",
+   "key": "exploded_plumes",
+   "set": "Set A",
+   "title": "Exploded Vapor Plumes & Tail Components",
+   "desc": "Modular volumetric breakdown separating the head plume, left/right shoulder billows, core chest vortex, and lower spiraling smoke tail.",
+   "bullets": [
+    "Independent sub-volumes allow per-zone curl speed and glow modulation",
+    "Head crown plume floats smoothly above the core chest vortex",
+    "Shoulder billows react additively to arm gestures and breath cycles",
+    "Lower tail vortex detaches cleanly for independent trail physics"
+   ],
+   "file": "04_exploded_plumes.svg",
+   "app": "build_volume.py split Body/RightArm/LeftArm meshes, skinned separately"
+  },
+  {
+   "num": "05",
+   "key": "density_shells",
+   "set": "Set A",
+   "title": "Layered Smoke Density Shells",
+   "desc": "Three-shell volumetric stack separating inner ice-white core density, mid electric sky-blue curl noise, and outer periwinkle micro-wisp scattering.",
+   "bullets": [
+    "Layer 01 Core: high-opacity ice-white volume anchors silhouette clarity",
+    "Layer 02 Mid: animated sky-blue curl noise drives internal swirling depth",
+    "Layer 03 Outer: low-opacity periwinkle wisps soften edges into air",
+    "Additive compositing keeps glow vibrant on dark companion UIs"
+   ],
+   "file": "05_density_shells.svg",
+   "app": "src/gl/smoke.ts coreMaterial (core) + shellMaterial layers; shell count per tier in src/gl/renderer.ts"
+  },
+  {
+   "num": "06",
+   "key": "turnaround_360",
+   "set": "Set A",
+   "title": "Front, Back, Side & 360° Consistency",
+   "desc": "Wide six-angle volumetric turnaround (0°, 45°, 90°, 270°, 135°, 180°) locking silhouette, shoulder billows, and smoke-tail curl from every direction.",
+   "bullets": [
+    "All six viewpoints share uniform baseline elevation and head-plume height",
+    "Consistent shoulder mass and raised misty hands in side/back views",
+    "Seamless spiral tail geometry wraps cleanly with zero flat-card artifacts",
+    "Ready for multi-view inspection or neural 3D volume reconstruction"
+   ],
+   "file": "06_turnaround_360.svg",
+   "app": "assets/source/turnaround.png; src/core/view360.ts six angles; src/ui/View360.tsx constructor; Journey scroll stops"
+  },
+  {
+   "num": "07",
+   "key": "shader_orbs",
+   "set": "Set A",
+   "title": "Volumetric Shaders & Noise Fields",
+   "desc": "Material look-dev reference pairing the full spirit with three isolated shader spheres covering curl noise, subsurface scattering, and Fresnel dissipation.",
+   "bullets": [
+    "3D Perlin/curl noise drives organic non-repeating internal vapor motion",
+    "Ice-blue subsurface scattering simulates light diffusing inside dense cloud",
+    "Fresnel edge falloff dissolves outer boundaries smoothly into transparency",
+    "Zero specular plastic highlights — pure soft atmospheric light transport"
+   ],
+   "file": "07_shader_orbs.svg",
+   "app": "src/gl/smoke.ts curlAt/fogLight: curl noise, wrapped subsurface-style light, Fresnel edge dissolve"
+  },
+  {
+   "num": "08",
+   "key": "motion_identity",
+   "set": "Set A",
+   "title": "Consistent Identity Across Every Motion",
+   "desc": "Three-pose continuity check (calm hovering idle, playful welcoming wave, excited upward swirl) verifying palette, glow, and fluid mass stay locked.",
+   "bullets": [
+    "Identical ice-white / sky-blue / periwinkle color grading across poses",
+    "Arm and torso volume conserved during wide dynamic sweeps",
+    "Head plume and tail curl remain unmistakable in every silhouette",
+    "Zero drift into solid mannequin or hard-edged smoke shapes"
+   ],
+   "file": "08_motion_identity.svg",
+   "app": "tools/assets/build_model.py clips + src/core/presets.ts; grading locked by smoke.tint"
+  },
+  {
+   "num": "09",
+   "key": "spine_rig",
+   "set": "Set B",
+   "title": "Crown, Neck & Spline Spine Rig",
+   "desc": "Internal translucent bone chain spanning from the crown head plume down the curved torso and seamlessly into the spiraling lower smoke tail.",
+   "bullets": [
+    "Multi-joint spline IK chain smoothly bends both torso and smoke tail",
+    "Magenta pivot spheres mark rotational hierarchy with zero sharp creases",
+    "Pelvis root cleanly decouples upper-body leaning from lower tail sway",
+    "Drives secondary curl-noise advection in local bone space"
+   ],
+   "file": "09_spine_rig.svg",
+   "app": "build_model.py SPINE chain (Tail1-12, Hips, Spine, Chest, Neck, Head, Flame1-3)"
+  },
+  {
+   "num": "10",
+   "key": "core_rig",
+   "set": "Set B",
+   "title": "Core Chest Vortex & Shoulders Rig",
+   "desc": "Clavicle and shoulder spreader rig anchored around a central glowing chest vortex sphere that drives radial billow expansion.",
+   "bullets": [
+    "Central core vortex scales softly during breathing and vocal swells",
+    "Clavicle spreaders widen misty shoulders during welcoming gestures",
+    "Radial magenta force rings visualize outward fog displacement",
+    "Decouples upper-body puffing from head and tail orientation"
+   ],
+   "file": "10_core_rig.svg",
+   "app": "Chest bone; src/gl/smoke.ts CHEST voice swell in fogLight/coreMaterial"
+  },
+  {
+   "num": "11",
+   "key": "arms_rig",
+   "set": "Set B",
+   "title": "Billowing Arms & Wrist Ribbon Rig",
+   "desc": "Bilateral IK/FK arm chains tuned for broad, weightless cloud gestures with soft elbow curves and trailing forearm vapor arcs.",
+   "bullets": [
+    "Two-bone IK chains give crisp hand placement without robotic snapping",
+    "Smooth forearm flow arcs advect outer wisps along gesture velocity",
+    "Soft joint falloff avoids pinching inside thick billowing sleeves of mist",
+    "Supports mirrored and asymmetric conversational hand beats"
+   ],
+   "file": "11_arms_rig.svg",
+   "app": "build_model.py reach()/swing() two-bone arms; arm meshes skinned to them"
+  },
+  {
+   "num": "12",
+   "key": "tendrils_rig",
+   "set": "Set B",
+   "title": "Dissipating Hand Tendril Rig",
+   "desc": "Close-up control rig for the amorphous foggy hands using branching spline chains and curl handles instead of rigid skeletal fingers.",
+   "bullets": [
+    "Branching vapor spline chains suggest soft hand silhouette cleanly",
+    "Magenta curl handles twist and taper rising smoke filaments",
+    "No solid fingernails or knuckles — stays 100% ethereal mist",
+    "Reacts dynamically to gesture speed with soft trailing fade"
+   ],
+   "file": "12_tendrils_rig.svg",
+   "app": "RightFinger/LeftFinger + Flame springs in src/gl/rig.ts"
+  },
+  {
+   "num": "13",
+   "key": "tail_ik_rig",
+   "set": "Set B",
+   "title": "Waist-to-Tail Spiral IK Rig",
+   "desc": "12-segment spline IK tail controller with spiral twist-angle gimbal rings for fluid, looping figure-eight genie-tail motion.",
+   "bullets": [
+    "Multi-segment spline curve supports tight S-curves and upward coils",
+    "Per-ring magenta twist controllers propagate smooth corkscrew waves",
+    "Decoupled IK tip target allows drifting lag behind torso movement",
+    "Scales curl tightness dynamically between idle and excited states"
+   ],
+   "file": "13_tail_ik_rig.svg",
+   "app": "Tail1..Tail12 twelve-segment spring chain in src/gl/rig.ts"
+  },
+  {
+   "num": "14",
+   "key": "tail_tip_rig",
+   "set": "Set B",
+   "title": "Tail Tip Vortex & Dissipation Rig",
+   "desc": "Close-up simulation rig managing curl-velocity streams and radial opacity falloff where the lower smoke tail dissolves into air.",
+   "bullets": [
+    "Cyan curl-velocity vectors guide swirling micro-filaments around tip",
+    "Progressive alpha falloff rings prevent abrupt tail-end cutoffs",
+    "Turbulence amplitude increases smoothly toward outer dissipation zone",
+    "Keeps lower floating edge airy and seamless on any backdrop"
+   ],
+   "file": "14_tail_tip_rig.svg",
+   "app": "tail spring falloff (rig.ts) + shell erosion at loose ends (smoke.ts)"
+  },
+  {
+   "num": "15",
+   "key": "root_buoyancy",
+   "set": "Set B",
+   "title": "Hover Root Movement & Buoyancy Rig",
+   "desc": "Global root control pairing a central buoyancy reticle and vertical sine-wave oscillation with a floating ground-projection ring.",
+   "bullets": [
+    "Zero foot-plant IK needed — replaced by smooth buoyancy hover solver",
+    "Vertical sine oscillation (~0.5 Hz, ±0.40 m scale) drives weightless float",
+    "Ground-projection ring maintains spatial anchor inside 3D UI scenes",
+    "Supports instant smooth banking and tilt when translating sideways"
+   ],
+   "file": "15_root_buoyancy.svg",
+   "app": "src/core/presets.ts HOVER offsets; src/gl/Scene.tsx Air() light pool under the tail"
+  },
+  {
+   "num": "16",
+   "key": "crown_expr",
+   "set": "Set C",
+   "title": "Crown Plume Expression Shifts",
+   "desc": "2×2 grid illustrating how pure density, flare, and furrow shifts across the foggy crown convey calm, alert, furrowed, and serene moods.",
+   "bullets": [
+    "01 Calm lift: tall slender rising plume with relaxed upward drift",
+    "02 Alert flare: wide radial puff signaling surprise or attention",
+    "03 Furrowed mist: dense inward swirling knots showing deep focus",
+    "04 Diffuse curl: softened low-contrast cloud for gentle calm"
+   ],
+   "file": "16_crown_expr.svg",
+   "app": "src/core/presets.ts MOODS head/energy; Flame springs in rig.ts"
+  },
+  {
+   "num": "17",
+   "key": "gaze_pulse",
+   "set": "Set C",
+   "title": "Luminous Gaze Pulse & Drift Tracking",
+   "desc": "Direction-aim tracking driven by soft internal light cones and drifting focus-glow nodes instead of solid sculpted eyeballs.",
+   "bullets": [
+    "Internal cyan ray cone tracks active user camera/pointer coordinates",
+    "Soft focus-glow nodes brighten gently toward the direction of gaze",
+    "Yaw/pitch clamped to 35° FOV cone for natural attentive presence",
+    "Completely preserves the featureless, mystical foggy face"
+   ],
+   "file": "17_gaze_pulse.svg",
+   "app": "src/core/engine.ts gaze, saccades; src/gl/face.ts mascot eye look + glow (core/mascotFace.ts)"
+  },
+  {
+   "num": "18",
+   "key": "asym_billow",
+   "set": "Set C",
+   "title": "Asymmetric Plume Billow & Swirl",
+   "desc": "Side-by-side comparison of symmetric puffing expansion versus asymmetric leaning swirl driven by offset torque vectors.",
+   "bullets": [
+    "Puffing expansion inflates bilateral cheek/shoulder fog density",
+    "Asymmetric swirl twists crown and torso around an offset spine axis",
+    "Conveys playful attitude and curiosity without facial lines",
+    "Smoothly blends L/R curl torque weights between 0.0 and 1.0"
+   ],
+   "file": "18_asym_billow.svg",
+   "app": "engine head roll + MOODS head tuples; asymmetric spring wave in rig.ts"
+  },
+  {
+   "num": "19",
+   "key": "vocal_cavity",
+   "set": "Set C",
+   "title": "Vocal Cavity Density Modulation",
+   "desc": "Front and 3/4 views revealing the translucent inner acoustic resonance core expanding and contracting inside the throat and chest fog.",
+   "bullets": [
+    "Replaces rigid jaw/teeth rig with pulsing volumetric cavity envelope",
+    "Magenta spline beads deform inner density softly on vowel peaks",
+    "Cyan expansion arcs propagate sound ripples through chest mist",
+    "Stays legible at both full-stage desktop and compact phone sizes"
+   ],
+   "file": "19_vocal_cavity.svg",
+   "app": "src/gl/face.ts mouth-cavity shader; engine voice drives smoke.voice chest/crown swell"
+  },
+  {
+   "num": "20",
+   "key": "mood_glow",
+   "set": "Set C",
+   "title": "Mood Luminescence Color Blend Matrix",
+   "desc": "Three-state atmospheric grading matrix shifting core color temperature and curl turbulence across joyful, playful, and serene moods.",
+   "bullets": [
+    "01 Joyful swell: luminous ice-cyan bloom with expansive buoyant curl",
+    "02 Playful swirl: vivid sky-blue kinetic vortex spinning asymmetrically",
+    "03 Serene glow: soft periwinkle-lavender low-turbulence steady state",
+    "Driven cleanly by normalized sentiment weights from local LLM"
+   ],
+   "file": "20_mood_glow.svg",
+   "app": "src/core/presets.ts MOODS tint/energy/pupil; smoke.tint in src/gl/smoke.ts"
+  },
+  {
+   "num": "21",
+   "key": "morph_lattice",
+   "set": "Set C",
+   "title": "ARKit-52 Volumetric Morph Lattice",
+   "desc": "Half-fog / half-lattice diagram mapping 52 compatible morph-target driver nodes directly onto a smooth volumetric deformer cage.",
+   "bullets": [
+    "Deformer lattice translates standard ARKit-52 streams into fog motion",
+    "Magenta morph nodes anchor regional swell, curl, and flare weights",
+    "Zero drop-in refactoring needed to reuse existing voice/avatar pipelines",
+    "Maintains 100% ethereal mist aesthetic over a standard control schema"
+   ],
+   "file": "21_morph_lattice.svg",
+   "app": "52 ARKit morphs: tools/assets/face_mesh.py, src/core/engine.ts mid layer, src/core/arkit.ts"
+  },
+  {
+   "num": "22",
+   "key": "layer_base",
+   "set": "Set D",
+   "title": "Layer 1 · Base Pose (Hover, Rest, Sleep)",
+   "desc": "Macro state-machine layer establishing three grounded floating companion forms: upright hovering idle, curled rest, and compact sleeping cloud.",
+   "bullets": [
+    "01 Idle upright: poised broad silhouette over cyan root ring",
+    "02 Rest curled: relaxed folded posture drifting lazily in place",
+    "03 Sleep compact: low-energy tight mist sphere during idle standby",
+    "Cross-fades smoothly (0.4–0.8 s) via spline interpolation"
+   ],
+   "file": "22_layer_base.svg",
+   "app": "engine layer 1 clips (presets.ts CLIP) + HOVER postures"
+  },
+  {
+   "num": "23",
+   "key": "layer_idle",
+   "set": "Set D",
+   "title": "Layer 2 · Idle (Breathing & Buoyancy)",
+   "desc": "Always-on procedural life layer combining slow chest core expansion/contraction with gentle lateral sway along the tail vortex.",
+   "bullets": [
+    "Concentric cyan chest arrows drive slow 14–16 breaths/min rhythm",
+    "Magenta sway arcs oscillate hips and tail tip gently left-to-right",
+    "Subtle micro-glow twinkle simulates living internal mist circulation",
+    "Low amplitude ensures idle layer never fights speech or gestures"
+   ],
+   "file": "23_layer_idle.svg",
+   "app": "IdleHover clip; breathing/drift in src/gl/smoke.ts"
+  },
+  {
+   "num": "24",
+   "key": "layer_facial",
+   "set": "Set D",
+   "title": "Layer 3 · Facial (Emotional Mist Blending)",
+   "desc": "Additive mood-blend layer smoothly interpolating fog luminosity, opacity, and curl intensity from calm mist to curious glow to excitement.",
+   "bullets": [
+    "Normalized blend weights (W: 0.0 → 1.0) eliminate abrupt state pops",
+    "Layered seamlessly over base hover pose and idle breathing cycle",
+    "Modulates head-plume lift alongside torso brightness symmetrically",
+    "Directly consumes local companion sentiment/mood events"
+   ],
+   "file": "24_layer_facial.svg",
+   "app": "engine layer 2 mood blend (MOODS)"
+  },
+  {
+   "num": "25",
+   "key": "layer_speech",
+   "set": "Set D",
+   "title": "Layer 4 · Speech (Acoustic Resonance Overlay)",
+   "desc": "Four-pass compositing stack showing base fog shell → internal volume rig → magenta resonance push vectors → concentric cyan audio halo.",
+   "bullets": [
+    "Acoustic overlay rides cleanly on top of active mood and idle layers",
+    "Outbound push vectors swell chest and crown fog on syllable stress",
+    "Concentric sound-wave halo provides unmistakable speaking feedback",
+    "Decays softly to calm idle glow the instant audio output stops"
+   ],
+   "file": "25_layer_speech.svg",
+   "app": "engine layer 3 visemes over the mouth; smoke.voice overlay"
+  },
+  {
+   "num": "26",
+   "key": "layer_gestures",
+   "set": "Set D",
+   "title": "Layer 5 · Gestures (Arm Sweeps & Trails)",
+   "desc": "Dynamic upper-body layer animating sweeping misty arm beats wrapped in cyan velocity motion trails and magenta wrist IK targets.",
+   "bullets": [
+    "Sweeping cyan ribbon trails emphasize conversational hand arcs",
+    "Magenta wrist IK rings maintain clean graceful reach envelopes",
+    "Blends seamlessly with upright hover without disturbing tail balance",
+    "Fires context-aware wave, shrug, and flourish beats during speech"
+   ],
+   "file": "26_layer_gestures.svg",
+   "app": "presets.ts GESTURE clips, layered as shots in src/gl/rig.ts"
+  },
+  {
+   "num": "27",
+   "key": "layer_head",
+   "set": "Set D",
+   "title": "Layer 6 · Head (Pitch, Roll & Yaw Look-At)",
+   "desc": "Three-axis crown-plume gimbal controller enabling attentive nods (pitch), playful side tilts (roll), and smooth gaze turns (yaw).",
+   "bullets": [
+    "Pitch (X-axis): soft forward/back nodding during active listening",
+    "Roll (Z-axis): friendly side tilt for curiosity and humor",
+    "Yaw (Y-axis): smooth camera/cursor look-at tracking with spring damping",
+    "Trailing top vapor wisps lag slightly behind head turns for realism"
+   ],
+   "file": "27_layer_head.svg",
+   "app": "engine head pitch/yaw/roll; rig.ts Neck/Head split"
+  },
+  {
+   "num": "28",
+   "key": "layer_secondary",
+   "set": "Set D",
+   "title": "Layer 7 · Secondary (Curl-Noise Physics)",
+   "desc": "Four-stage pipeline from skeletal rig → proxy mesh → curl-noise secondary turbulence spring chains → final rendered volumetric mist spirit.",
+   "bullets": [
+    "Spring-bone chains simulate lag and overshoot on crown and tail tip",
+    "Magenta wind-velocity arcs drive swirling surface wisps after motion",
+    "Evaluated post-animation so secondary mist always feels weightless",
+    "Tuned for smooth 60 FPS execution on local GPU hardware"
+   ],
+   "file": "28_layer_secondary.svg",
+   "app": "spring wisps in src/gl/rig.ts (tail, flames, fingers)"
+  },
+  {
+   "num": "29",
+   "key": "audio_freq",
+   "set": "Set E",
+   "title": "Audio-to-Phoneme & Frequency Processing",
+   "desc": "Streaming local acoustic front-end converting live TTS waveforms and mel-spectrograms into timestamped vocal energy phoneme blocks.",
+   "bullets": [
+    "Dual cyan waveform + magenta spectrogram extraction per audio frame",
+    "Segments output into timed phoneme energy tokens (AH, OH, M, P, EE)",
+    "Runs 100% locally offline alongside TTS playback with low CPU load",
+    "40–80 ms lookahead buffering powers anticipatory fog expansion"
+   ],
+   "file": "29_audio_freq.svg",
+   "app": "src/platform/WebAudioPlayer.ts + HeadAudio; measured visemes in engine (source \"sound\")"
+  },
+  {
+   "num": "30",
+   "key": "fog_visemes",
+   "set": "Set E",
+   "title": "Acoustic Fog-Wave State Matrix",
+   "desc": "Six canonical sound-shape mist portraits translating classic visemes into pure luminous cloud dynamics with zero solid lips or mouth.",
+   "bullets": [
+    "AA: expanded concentric halo ring  ·  EE: stretched horizontal glow",
+    "OH: rounded swirling central vortex  ·  FV: soft forward vapor drift",
+    "MBP: compressed calm dense core  ·  TH: airy diffused flutter wisps",
+    "Gives deaf-friendly, expressive visual clarity during voice chat"
+   ],
+   "file": "30_fog_visemes.svg",
+   "app": "src/core/visemes.ts + textVisemes.ts mapped onto the mouth/eye shaders in src/gl/face.ts"
+  },
+  {
+   "num": "31",
+   "key": "pred_vapor",
+   "set": "Set E",
+   "title": "Predictive Vapor Transition Curves",
+   "desc": "Four-frame co-articulation sequence blending calm core → expanded pulse → swirling vortex → relaxed glow along continuous Bézier curves.",
+   "bullets": [
+    "Predictive cyan trajectories smoothly anticipate upcoming vowel peaks",
+    "Magenta lookahead diamond nodes mark target resonance keyframes",
+    "Eliminates harsh popping between rapid consonant-vowel clusters",
+    "Maintains fluid C1-continuous mist velocity at every frame"
+   ],
+   "file": "31_pred_vapor.svg",
+   "app": "engine viseme smoothing + closure lookahead (seal)"
+  },
+  {
+   "num": "32",
+   "key": "exp_sync",
+   "set": "Set E",
+   "title": "Resonance Core Expansion Synchronization",
+   "desc": "Side-profile and 3/4 amplitude sync stops calibrating fog volume expansion cleanly at 0% rest, 50% mid-speech, and 100% peak emphasis.",
+   "bullets": [
+    "0% Rest: slender compact hovering silhouette at baseline opacity",
+    "50% Mid-Speech: lively billowing chest and active forward gesture",
+    "100% Peak: full volumetric expansion with bright core luminescence",
+    "Dual cyan protractor + magenta gauges verify consistent volume scaling"
+   ],
+   "file": "32_exp_sync.svg",
+   "app": "rig.ts gap() -> face.open; mouth cavity/tongue brightness in face.ts"
+  },
+  {
+   "num": "33",
+   "key": "pause_bloom",
+   "set": "Set E",
+   "title": "Silence Compression vs Peak Vocal Bloom",
+   "desc": "Side-by-side aperture comparison contrasting the compact magenta-ringed pause state against the wide cyan-radiating vocal bloom state.",
+   "bullets": [
+    "Compact sealed pause ring mirrors M/B/P silence cleanly without clipping",
+    "Wide active vocal bloom radiates vertical cyan aperture arrows",
+    "Provides instant peripheral-vision cue of listening vs speaking",
+    "Zero harsh flicker during rapid conversational turn-taking"
+   ],
+   "file": "33_pause_bloom.svg",
+   "app": "engine seal compression vs voice-driven swell (smoke.voice)"
+  },
+  {
+   "num": "34",
+   "key": "timing_sync",
+   "set": "Set E",
+   "title": "Speech Timing Synchronization Timeline",
+   "desc": "Multi-track frame clock aligning live audio waveform peaks, phoneme markers, frequency envelopes, and fog keyframe diamonds.",
+   "bullets": [
+    "Locks dB audio envelope directly to volumetric expansion keyframes",
+    "Maintains perceived A/V sync drift under ±20 ms on long replies",
+    "Handles pauses, breaths, and barge-in interrupts cleanly",
+    "Compatible with streaming TTS chunk playback and React/web audio clock"
+   ],
+   "file": "34_timing_sync.svg",
+   "app": "src/core/controller.ts speech timing; presets.ts STROKE gesture peaks"
+  },
+  {
+   "num": "35",
+   "key": "emotion_vocal",
+   "set": "Set E",
+   "title": "Emotion-Aware Vapor Resonance",
+   "desc": "Same open-vowel acoustic ring shaped and tinted differently across joyful ice-cyan swell, energetic sky-blue surge, and calm lavender-blue glow.",
+   "bullets": [
+    "Base acoustic ring remains readable across all three emotional modes",
+    "Δ Volume / Δ Frequency / Δ Stability deltas tint hue and curl speed",
+    "Prevents monotonous robotic pulsing during expressive dialogue",
+    "Unifies visual mood, voice tone, and silhouette energy into one spirit"
+   ],
+   "file": "35_emotion_vocal.svg",
+   "app": "MOODS tint/pupil/energy per emotion; face.glow lifted by voice in rig.ts"
+  }
+ ]
+}
