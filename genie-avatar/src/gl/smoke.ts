@@ -12,7 +12,7 @@ export function curlAt(maps: Maps, p: V3, n: V3, scale: number, rise = 0): V4 {
   const w0 = abs(n).pow(vec3(4)), w = w0.div(w0.x.add(w0.y).add(w0.z)), q = p.mul(scale).add(vec3(0, smoke.clock.mul(-rise), 0)), s = (c: Node<'vec2'>) => texture(maps.curl, c);
   return s(q.zy).mul(w.x).add(s(q.xz.add(vec2(.37, .11))).mul(w.y)).add(s(q.xy.add(vec2(.13, .71))).mul(w.z)) as unknown as V4;
 }
-/** Light for soft fog: a wrapped key from the upper left, a cool and a violet light from behind, colour that thickens in the folds, and a chest that glows with the voice. */
+/** Light for soft ice fog: wrapped key from upper left, glacier rim left, faint aurora-violet rim right (Igloo edge iridescence), frost thickening in the folds, chest glow with the voice. */
 export function fogLight(paint: V3, n: V3, p: V3, fold: F1, density: F1): V3 {
   const v = cameraPosition.sub(positionWorld).normalize(), nv = dot(n, v).clamp(0, 1), key = dot(n, vec3(-.45, .62, .64).normalize()).mul(.5).add(.5), edge = float(1).sub(nv).pow(2.4), left = dot(n, vec3(-.85, .25, -.45).normalize()).clamp(0, 1), right = dot(n, vec3(.8, .1, -.6).normalize()).clamp(0, 1);
   const shade = mix(vec3(.30, .38, .46), vec3(1.02, 1.03, 1.02), smoothstep(.10, .95, key)), deep = mix(vec3(.55, .64, .72), vec3(1), fold);      // Igloo tonality: slate shadows, desaturated

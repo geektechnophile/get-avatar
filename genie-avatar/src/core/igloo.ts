@@ -1,14 +1,13 @@
 /**
- * Igloo tonality + human beauty canon — the single token source for the
- * mascot rebuild. Reverse-engineered from https://www.igloo.inc/ (see
- * docs/IGLOO_REVERSE_ENGINEERING.md); the face numbers are the neoclassical /
- * pageant canon the shader and the next texture rebake trace against.
- *
- * Igloo in one sentence: a matte-black void, frost-white ice light, slate
- * shadows, and colour only as a faint aurora iridescence at the edges.
- * Everything saturated (the old electric cyan/violet smoke, neon pink blush)
- * is desaturated toward those stops here — shaders, particles and CSS all
- * read from this file instead of hard-coding their own hues.
+ * Igloo tonality + ice-face canon — token source for the Ice Genie rebuild.
+ * Reverse-engineered from https://www.igloo.inc/ (docs/IGLOO_REVERSE_ENGINEERING.md):
+ * matte-black void, frost-white ice light, slate shadows, aurora colour only
+ * at the edges. The Genie from the 3D master sheet (assets/source/
+ * fit_me_mascot.png) is re-skinned in exactly that register, and its face is
+ * made of ice elements only — crystal shard eyes with glowing cores, a
+ * faceted crystal nose ridge, shard teeth in a frost-rimed smile — no human
+ * skin, no cartoon painting. (The previous human-beauty face was scrapped at
+ * the user's request; see the doc's change history.)
  */
 export const IGLOO = {
   /** Matte-black void the whole experience sits in (Igloo screen 1). */
@@ -19,77 +18,63 @@ export const IGLOO = {
   raise: '#141e24',
   /** Hairline rules / leader lines. */
   hairline: '#57676f',
-  /** Frost white: key light, primary type. */
+  /** Frost white: key light, primary type, ice glints. */
   frost: '#eef4f3',
-  /** Pale glacier: secondary light, soft type. */
+  /** Pale glacier: secondary light, soft type, thin ice. */
   glacier: '#b7cdd2',
-  /** Muted ice blue — the old #7fe3ff electric cyan, cooled to Igloo's register. */
+  /** Muted ice blue — the Genie's body register. */
   ice: '#aaceda',
-  /** Aurora teal, used only as an edge hint. */
+  /** Aurora teal, used only as an edge hint in the smoke. */
   aurora: '#86cbb8',
-  /** Desaturated aurora violet, replacing the old saturated lilac. */
+  /** Desaturated aurora violet edge hint. */
   violet: '#9aa8cc',
-  /** Muted skin-rose accent, replacing neon pink. */
-  rose: '#caa09a',
 } as const;
 
 /**
- * Porcelain skin matched to the Igloo palette: warm-neutral porcelain in the
- * light, cool slate in the folds — so the face reads as lit ice, not blue
- * smoke. Gradient stops for the face shader's remap of the painted texture.
+ * The Ice Genie's "skin": translucent ice graded like Igloo's blocks —
+ * deep glacier in the folds, frost white at the lit core, slate-blue
+ * refractive shadow. No skin tones anywhere in the ramp.
  */
-export const IGLOO_SKIN = {
-  /** Lit porcelain (forehead, bridge, cheekbone tops, chin) — cool-neutral, as in the master. */
-  porcelain: '#e9ebe4',
-  /** Mid skin where the painting keeps its own detail, a breath of warmth. */
-  mid: '#ddd5c9',
-  /** Cool slate shadow (folds, jaw underside, socket). */
-  shadow: '#aebfc7',
-  /** Natural cheek blush — muted rose, never neon. */
-  blush: '#c98f8f',
-  /** Lip body: muted rose, lower lip lighter than the upper. */
-  lip: '#b5767e',
-  lipDeep: '#8f4f5c',
-  lipLight: '#cb9098',
-  /** Pearl teeth, warm white against the cool scene. */
-  teeth: '#f7f1e6',
-  teethRoot: '#c9b8a6',
+export const ICE_SKIN = {
+  /** Lit frost core (brow, bridge ridge, chin, lip rime). */
+  core: '#eef7f7',
+  /** Translucent glacier body of the face. */
+  glacier: '#a8c8d4',
+  /** Deep refractive shadow (cavities, under-facets, nostril hollows). */
+  deep: '#4d6d84',
+  /** Darkest cavity blue (open mouth, eye-cluster backing). */
+  abyss: '#1d3a4e',
+  /** Shard tooth: pale translucent ice, white at the tip. */
+  shard: '#dceef2',
+  shardTip: '#ffffff',
 } as const;
 
-/** Glacial iris: slate-blue centre, steel mid-ring, near-black limbal ring. */
-export const IGLOO_EYE = {
-  centre: '#2e4a63',
-  mid: '#5f87a3',
-  collarette: '#9fc0cc',
-  limbal: '#101c2c',
-  sclera: '#f7f3ea',
-  scleraCorner: '#cfdde2',
-  lash: '#241a16',
+/** Crystal eye colours: abyss backing, glacier facets, glowing frost core. */
+export const ICE_EYE = {
+  backing: '#274b63',
+  facetLo: '#5f8aa5',
+  facetHi: '#bfe0ea',
+  core: '#eafcff',
+  rim: '#f4fbfb',
 } as const;
 
 /**
- * The beauty canon (neoclassical fifths, pageant symmetry):
- * the face is five eye-widths across; the interspace between the eyes is one
- * eye-width; nose width equals that interspace; the mouth is about half the
- * nose-to-chin… in the fifths system the mouth spans the two inner-fifth
- * lines. Iris ~11.8 mm and pupil ~4.2 mm on a ~140 mm face give the shader
- * proportions in core/mascotFace.ts — a human eye, not a full-bleed oval.
+ * Ice-face canon: the master sheet's traced openings (46px wide eyes in
+ * sheet pixels) filled with a shard cluster — faceted ring shards around a
+ * glowing core that drifts with the gaze (master spec block 17, luminous
+ * gaze pulse). Numbers are consumed by src/gl/face.ts via core/mascotFace.ts.
  */
-export const BEAUTY_CANON = {
-  /** Face width measured in eye widths. */
-  faceInEyeWidths: 5,
-  eyeWidthOfFace: 1 / 5,
-  /** Gap between inner corners, in eye widths. */
-  intercanthalEyeWidths: 1,
-  /** Alar (nose-wing) width equals the intercanthal distance. */
-  noseWidthEyeWidths: 1,
-  irisDiameterMm: 11.8,
-  pupilDiameterMm: 4.2,
-  /** Almond eye: visible height / width ≈ 0.45 (the old cartoon oval was >1). */
-  eyeHeightWidthRatio: 0.45,
-  /** Lower lip carries ~1.3× the upper lip's fullness. */
-  lowerLipFullness: 1.3,
+export const ICE_FACE = {
+  /** Radial shards around each eye core. */
+  eyeShards: 9,
+  /** Facet bands from core to rim. */
+  eyeBands: 3,
+  /** Core-to-cluster diameter ratio (the glow reads inside the crystal). */
+  coreRatio: 0.48,
+  /** Shard teeth across the upper jaw. */
+  upperTeeth: 6,
+  /** Teeth are pointed shards: tip narrower than root by this factor. */
+  toothTaper: 0.45,
+  /** Nose ridge facet segments from brow to tip. */
+  noseFacets: 5,
 } as const;
-
-/** Pupil-to-iris diameter ratio from the canon — the shader's human proportion. */
-export const PUPIL_IRIS_RATIO = BEAUTY_CANON.pupilDiameterMm / BEAUTY_CANON.irisDiameterMm;

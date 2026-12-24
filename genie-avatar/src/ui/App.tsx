@@ -5,7 +5,7 @@ import { loadConfig } from '../backend';
 import { createSession, type Session } from '../platform/session';
 import { live } from '../state/live';
 import { useUI } from '../state/ui';
-import { Chat, Dock, Status } from './Dock';
+import { Chat, Dock, SoundToggle, Status } from './Dock';
 import { useView } from './hooks';
 import { Journey } from './Journey';
 import { SettingsDialog } from './SettingsDialog';
@@ -23,7 +23,7 @@ function Shell({ s }: { s: Session }) {
   useEffect(() => { let idle: ReturnType<typeof setTimeout>; const f = (e: PointerEvent) => { live.pointer.x = e.clientX / innerWidth * 2 - 1 - live.scroll.side * .5; live.pointer.y = -(e.clientY / innerHeight * 2 - 1) - .25; live.pointer.active = true; clearTimeout(idle); idle = setTimeout(() => { live.pointer.active = false; }, 4000); }; addEventListener('pointermove', f, { passive: true }); return () => { removeEventListener('pointermove', f); clearTimeout(idle); }; }, []);
   useEffect(() => orbitByDrag(), []);
   return <><div className="stage" data-state={stage} data-smooth={smooth}><Stage ctl={s.ctl} />{stage !== 'ready' && <div className="poster"><img src="genie/poster.webp" alt="" width="640" height="960" />{stage === 'loading' && <p role="status">Gathering smoke</p>}</div>}</div>{stage === 'failed' && <p className="flatnote">This browser cannot draw the 3D figure, so you see a picture. Talking and typing still work.</p>}
-    <Status s={s} /><main><Journey s={s} /></main><Chat s={s} /><Dock s={s} /><SettingsDialog s={s} open={settings} onClose={() => set({ settings: false })} /></>;
+    <Status s={s} /><SoundToggle s={s} /><main><Journey s={s} /></main><Chat s={s} /><Dock s={s} /><SettingsDialog s={s} open={settings} onClose={() => set({ settings: false })} /></>;
 }
 export function App() {
   const [s, set] = useState<Session | null>(null);

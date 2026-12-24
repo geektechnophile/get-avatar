@@ -5,8 +5,8 @@ export interface Mood { label: string; face: [number, number][]; /** pitch, yaw,
 const m = (label: string, face: Shape, head: Mood['head'], energy: number, tint: Mood['tint'], pupil = 1, blush = 0): Mood => ({ label, face: compile(face), head, energy, tint, pupil, blush });
 /** Full-strength moods; intensity scales them. Tints multiply the painted smoke, so the artwork stays recognisable. */
 export const MOODS: Record<Emotion, Mood> = {
-  // Resting face is the beauty-canon mascot (core/mascotFace): serene closed-lip smile, softly arched brows, calm open eyes.
-  neutral: m('Calm', { ...both('mouthSmile', MASCOT_SMILE.mouthSmile), jawOpen: MASCOT_SMILE.jawOpen, browInnerUp: .14, ...both('browOuterUp', .22), ...both('eyeWide', .06) }, [0, 0, 0], 1, [1, 1, 1], 1, .3),
+  // Resting face is the master sheet's Ice Genie (core/mascotFace): friendly open frost smile, raised brows, wide crystal eyes.
+  neutral: m('Calm', { ...both('mouthSmile', MASCOT_SMILE.mouthSmile), jawOpen: MASCOT_SMILE.jawOpen, browInnerUp: .18, ...both('browOuterUp', .3), ...both('eyeWide', .12) }, [0, 0, 0], 1, [1, 1, 1], 1.1, 0),
   happy: m('Happy', { ...both('mouthSmile', .8), ...both('cheekSquint', .62), ...both('eyeSquint', .15), browInnerUp: .2, ...both('browOuterUp', .3) }, [-3, 0, 4], 1.2, [1.03, 1.08, 1.03], 1.05, 1),
   excited: m('Excited', { ...both('eyeWide', .8), ...both('browOuterUp', .8), browInnerUp: .6, ...both('mouthSmile', .95), jawOpen: .32 }, [-5, 0, 2], 1.7, [1.0, 1.14, 1.12], 1.15, .9),
   laughing: m('Laughing', { ...both('mouthSmile', 1), ...both('cheekSquint', 1), ...both('eyeBlink', .84), jawOpen: .5, browInnerUp: .4, ...both('browOuterUp', .4) }, [-8, 0, 6], 1.8, [1.08, 1.08, 1.02], 1, 1),

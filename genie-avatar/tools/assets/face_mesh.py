@@ -10,14 +10,13 @@ def line(P,n):      # smooth curve through hand-placed points, evenly spaced
     from scipy.interpolate import CubicSpline
     P=np.array(P,float)*K; t=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))]; f=CubicSpline(t,P); u=np.linspace(0,t[-1],400); q=f(u); a=np.r_[0,np.cumsum(np.hypot(*np.diff(q,axis=0).T))]; s=np.linspace(0,a[-1],n); return np.stack([np.interp(s,a,q[:,i]) for i in(0,1)],1)
 # outlines in master pixels, outer corner to inner corner (eyes), left to right (mouth)
-# Beauty rebuild (docs/IGLOO_REVERSE_ENGINEERING.md): human almond eyes — same corners and centres as the
-# cartoon ovals, but the upper lid sits ~8px lower and the lower lid ~12px higher, so the visible eye is
-# ~30px tall on a 46px width (canon ratio ~0.45 in the shader's visible mask, wider here for the glamour
-# lid line). Outer corner lifts a touch; inner corner keeps its tear duct at (508,277)/(549,278).
-EYES={'Right':([(463,268),(465,259.5),(471,253.5),(481,251.8),(492,253.5),(501,259),(507,267),(509,275)],[(463,268),(468,275),(478,280.5),(490,282.5),(500,280),(507,274),(509,275)]),
-      'Left':([(590,267),(588,258.5),(582,252.5),(572,251.3),(561,253),(552,258.5),(550,266),(549,274)],[(590,267),(585,274),(575,279.5),(563,281.5),(553,279),(550,273),(549,274)])}
+# Master-sheet tracing (35-block spec, blocks 16-21): the faced master's own tall eye openings.
+# The Ice Genie face is painted over these in src/gl/face.ts (crystal shard clusters in the openings,
+# frost-rimed shard teeth, crystal nose ridge) — geometry stays the master's, as the spec prescribes.
+EYES={'Right':([(463,267),(464.5,256.5),(469.5,248.5),(477,244.3),(485,244.5),(492.5,248),(499.5,255),(505,265.5),(508.3,277),(508.8,287),(506.5,293)],[(463,267),(466,275.5),(472.5,282),(481,287),(490,291.5),(499,294.5),(506.5,293)]),
+      'Left':([(590,266),(589,255.5),(584,248),(576,244.8),(568,246),(560.5,251),(554.8,258.5),(550.8,268),(549.2,278),(549.6,287.5),(551.5,293)],[(590,266),(587,274.5),(580.5,281.5),(572,287.3),(563,292),(556,294.2),(551.5,293)])}
 MU=line([(476,311),(483,318),(492,324),(504,329.3),(517,332.7),(530,334),(544,332.6),(556,329),(567,323),(575.5,315.5),(582,308.5)],41); ML=line([(476,311),(485,320.5),(496,332.5),(508,343),(520,349.8),(531,352.3),(543,350.8),(554,344.5),(564,335),(574,321.5),(582,308.5)],41)
-MX=(MU[0,0]+MU[-1,0])/2; HW=(MU[-1,0]-MU[0,0])/2; MY=MU[20,1]; BROW={'Right':np.array([(451,226),(456,216),(466,211),(478,210),(489,214),(498,222),(505,234)])*K,'Left':np.array([(601,230),(596,219),(586,213),(574,211),(564,214),(555,223),(551,236)])*K}
+MX=(MU[0,0]+MU[-1,0])/2; HW=(MU[-1,0]-MU[0,0])/2; MY=MU[20,1]; BROW={'Right':np.array([(451,224),(455,213),(464,207),(476,207),(487,213),(497,224),(505,238)])*K,'Left':np.array([(601,228),(597,216),(588,209),(578,209),(568,214),(558,225),(551,240)])*K}
 dense=lambda P,n=80: np.stack([np.interp(np.linspace(0,len(P)-1,n),np.arange(len(P)),P[:,i]) for i in(0,1)],1)
 E={}
 for S,(a,b) in EYES.items(): u,l=line(a,27),line(b,27); c=np.r_[u,l].mean(0); E[S]=dict(u=u,l=l,c=c)
@@ -51,10 +50,7 @@ def surf(p):
     """Rest shape of the head front, with nose, brow ridge, cheeks, lips and chin modelled in."""
     r=ell(p); z=hsmp(H,p)*ss(.80,1.,r)+hsmp(Hs,p)*(1-ss(.80,1.,r)); b=ss(1.,.80,r)
     for S in E: d=cKDTree(dense(BROW[S])).query(p)[0]; z=z+b*4.5*np.exp(-(d/11)**2); c=E[S]['c']/K; z=z-b*4.*gs(p,c[0],c[1],30*K,27*K)
-    dm=np.minimum(cKDTree(MUd).query(p)[0],cKDTree(MLd).query(p)[0])
-    # Beauty canon for the rebake: a straighter, higher nose bridge with a defined tip and alar wings,
-    # higher cheekbones, a cupid's-bow ridge on the upper lip and a fuller lower lip (1.3x), a soft chin.
-    return z+b*(17*gs(p,529.5,298,11,14)+8*gs(p,529.5,274,8,26)+5*gs(p,515,306,8,7)+5*gs(p,544,306,8,7)+11*gs(p,452,293,23,15)+11*gs(p,606,291,23,15)+5*np.exp(-(dm/9.)**2)+4*gs(p,514,326,10,6)+4*gs(p,545,326,10,6)+6*gs(p,530,346,24,10)+9*gs(p,530,378,26,13)-4*gs(p,530,364,30,5))
+    dm=np.minimum(cKDTree(MUd).query(p)[0],cKDTree(MLd).query(p)[0]); return z+b*(13*gs(p,529.5,300,12,13)+6*gs(p,529.5,276,9,26)+4*gs(p,515,306,8,7)+4*gs(p,544,306,8,7)+8*gs(p,449,296,24,17)+8*gs(p,608,294,24,17)+5*np.exp(-(dm/9.)**2)+9*gs(p,530,378,26,13)-4*gs(p,530,364,30,5))      # master-sheet surface: nose bridge/tip, cheekbones, lip ridge, chin
 BALL=39.; BZ=19.; zbase=surf(P0)
 for S,e in E.items():
     c=e['c'][None]; q=np.array([[c[0,0]-18,c[0,1]],[c[0,0]+18,c[0,1]],c[0]]); z=surf(q); e['tilt']=float((z[1]-z[0])/36*.75); e['z']=float(z[2])-BZ+1.5
@@ -115,7 +111,7 @@ def static():
     fade=np.concatenate([border if i==0 else np.ones(len(o[0])) for i,o in enumerate(O)]); return np.concatenate(I),np.concatenate(part),np.concatenate(uv),np.concatenate(ctr),fade
 X0,Y0,SZ=400.,165.,280.      # square of the master that the face texture shows
 if __name__=='__main__':
-    src = SRC+('igloo_mascot_face_master.png' if os.path.exists(SRC+'igloo_mascot_face_master.png') else 'genie_face_master.png')   # beauty master (assets/source/igloo_mascot_face_master.png); fall back to the traced mascot
+    src = SRC+('ice_genie_face_master.png' if os.path.exists(SRC+'ice_genie_face_master.png') else 'genie_face_master.png')   # Ice Genie master (assets/source/ice_genie_face_master.png); fall back to the traced master-sheet face
     im=cv2.imread(src).astype('f4'); n=1024; gx,gy=np.meshgrid((X0+(np.arange(n)+.5)/n*SZ)/K-.5,(Y0+(np.arange(n)+.5)/n*SZ)/K-.5); t=cv2.remap(im,gx.astype('f4'),gy.astype('f4'),cv2.INTER_LANCZOS4)
     t=t+(t-cv2.GaussianBlur(t,(0,0),5))*.55; keep=np.ones((n,n),'f4')      # crisper strokes, then wash the painted eyes and mouth out of the skin
     px=lambda P:np.round((P-[X0,Y0])/SZ*n).astype(int)

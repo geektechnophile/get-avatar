@@ -21,6 +21,16 @@ const STOPS = [
   { az: 360, el: 0, dist: 3.9, y: .3, side: .78, scatter: 0 },
 ];
 const STATES: [Conversation, string][] = [['idle', 'Hover'], ['listening', 'Listen'], ['thinking', 'Think'], ['speaking', 'Talk with its hands']], GESTURES: [Gesture, string][] = [['wave', 'Wave'], ['celebrate', 'Cheer'], ['shrug', 'Shrug'], ['raiseFinger', 'Raise a finger'], ['handOnHeart', 'Hand on heart'], ['bow', 'Bow']];
+/** One labelled block of capability, frozen in ice — Igloo's portfolio blocks, Genie edition. */
+function IceBlock({ code, meta, children }: { code: string; meta: string; children: React.ReactNode }) {
+  return <article className="iceblock"><div className="icehead"><span className="icecode">{code}</span><span className="icemeta">{meta}</span></div>{children}</article>;
+}
+/**
+ * The page as three Igloo scenes over one camera journey:
+ * 01 Exterior (hero over the snowfield) -> 02 Inside the ice (capability
+ * blocks GENIE_CO_01..03) -> 03 Particle platform (dissolve, command,
+ * footer link selector). The GSAP stops still scrub the whole route.
+ */
 export function Journey({ s }: { s: Session }) {
   const root = useRef<HTMLDivElement>(null), smooth = useView(s.ctl, v => v.settings.cameraMoves), emotion = useView(s.ctl, v => v.emotion), started = useView(s.ctl, v => v.messages.length > 0), name = s.config.assistantName, demo = s.config.backend === 'hardcoded', set = useUI(u => u.set);
   useEffect(() => {
@@ -32,11 +42,37 @@ export function Journey({ s }: { s: Session }) {
   }, [smooth, set]);
   const say = (t: string) => <button key={t} className="chip" onClick={() => s.ctl.say(t)}>{t}</button>, talk = PROMPTS.filter(p => !p.move), moves = PROMPTS.filter(p => p.move);
   return <div ref={root} className="journey">
-    <section aria-labelledby="c0"><div className="copy"><p className="eyebrow">[ Scene_01 · First contact ]</p><h1 id="c0">Ask {name} anything</h1><p>{demo ? 'It listens, thinks and answers out loud. This demo knows a fixed set of lines, so pick one to start.' : 'It listens, thinks and answers out loud. Type below or use the microphone.'}</p>{demo && <div className="chips">{talk.slice(0, started ? 4 : 6).map(p => say(p.text))}</div>}</div></section>
-    <section aria-labelledby="c1"><div className="copy"><p className="eyebrow">[ Scene_02 · Emotion ]</p><h2 id="c1">Every mood shows in the smoke</h2><p>Pick one. The face changes, and so do the colour and speed of the air around it.</p><div className="chips" role="group" aria-label="Moods">{EMOTIONS.map((e: Emotion) => <button key={e} className="chip" aria-pressed={emotion === e} onClick={() => s.ctl.showMood(e)}>{MOODS[e].label}</button>)}</div></div></section>
-    <section aria-labelledby="c2"><div className="copy"><p className="eyebrow">[ Scene_03 · Listen / Think ]</p><h2 id="c2">You can tell when it is listening</h2><p>It leans in to listen and rests its chin to think. Try each one.</p><div className="chips" role="group" aria-label="States">{STATES.map(([c, l]) => <button key={c} className="chip" onClick={() => s.ctl.preview(c === 'idle' ? null : c)}>{l}</button>)}</div><div className="chips quiet" role="group" aria-label="Gestures">{GESTURES.map(([g, l]) => <button key={g} className="chip" onClick={() => s.ctl.showGesture(g)}>{l}</button>)}</div></div></section>
-    <section aria-labelledby="c5"><div className="copy"><p className="eyebrow">[ Scene_04 · 360° Constructor ]</p><h2 id="c5">Look at it from any side</h2><p>Drag the genie to turn it, build a view with the 360° constructor, or let the cinematic turntable walk all the way round. From the side or the back it stays put while it talks, so you can inspect it.</p><View360 /></div></section>
-    <section aria-labelledby="c3" className="mid"><div className="copy"><p className="eyebrow">[ Scene_05 · Dissolve ]</p><h2 id="c3">It is only smoke</h2><p>Keep scrolling and it pulls itself together.</p></div></section>
-    <section aria-labelledby="c4"><div className="copy"><p className="eyebrow">[ Scene_06 · Command ]</p><h2 id="c4">Now tell it what to do</h2><p>{demo ? 'These lines make it move. Or type your own below.' : 'Type below or use the microphone.'}</p>{demo && <div className="chips">{moves.map(p => say(p.text))}</div>}</div></section>
+    <section id="scene-ext" className="scene scene--ext" aria-labelledby="c0">
+      <div className="copy"><p className="eyebrow">[ 01 · Exterior ]</p><h1 id="c0">Ask {name} anything</h1><p>{demo ? 'It listens, thinks and answers out loud. This demo knows a fixed set of lines, so pick one to start.' : 'It listens, thinks and answers out loud. Type below or use the microphone.'}</p>{demo && <div className="chips">{talk.slice(0, started ? 4 : 6).map(p => say(p.text))}</div>}</div>
+      <p className="scrollhint" aria-hidden="true">Scroll down to discover<i /></p>
+    </section>
+    <section id="scene-ice" className="scene scene--int" aria-labelledby="c1">
+      <div className="copy copy--wide"><p className="eyebrow">[ 02 · Inside the ice ]</p><h2 id="c1">Frozen capabilities</h2><p>Keep scrolling and the camera dives inside. Every capability is a block of ice with its own readout — open each one.</p></div>
+      <IceBlock code="GENIE_CO_01 — Emotion" meta="10 states · core glow">
+        <p>Every mood shows in the crystal face and in the colour of the glow at its core. Pick one.</p>
+        <div className="chips" role="group" aria-label="Moods">{EMOTIONS.map((e: Emotion) => <button key={e} className="chip" aria-pressed={emotion === e} onClick={() => s.ctl.showMood(e)}>{MOODS[e].label}</button>)}</div>
+      </IceBlock>
+      <IceBlock code="GENIE_CO_02 — Body" meta="7 layers · spline rig">
+        <p>It leans in to listen and rests its chin to think. Try each posture, then each gesture.</p>
+        <div className="chips" role="group" aria-label="States">{STATES.map(([c, l]) => <button key={c} className="chip" onClick={() => s.ctl.preview(c === 'idle' ? null : c)}>{l}</button>)}</div>
+        <div className="chips quiet" role="group" aria-label="Gestures">{GESTURES.map(([g, l]) => <button key={g} className="chip" onClick={() => s.ctl.showGesture(g)}>{l}</button>)}</div>
+      </IceBlock>
+      <IceBlock code="GENIE_CO_03 — Orbit" meta="360° · 6 angles">
+        <p>Drag the genie to turn it, build a view with the constructor, or let the turntable walk all the way round. From the side or back it stays put while it talks, so you can inspect the ice.</p>
+        <View360 />
+      </IceBlock>
+    </section>
+    <section id="scene-platform" className="scene scene--platform" aria-labelledby="c3">
+      <div className="copy"><p className="eyebrow">[ 03 · Particle platform ]</p><h2 id="c3">It is only smoke</h2><p>Keep scrolling and it pulls itself together.</p></div>
+      <div className="copy copy--final"><h2 id="c4">Now tell it what to do</h2><p>{demo ? 'These lines make it move. Or type your own below.' : 'Type below or use the microphone.'}</p>{demo && <div className="chips">{moves.map(p => say(p.text))}</div>}</div>
+      <nav className="platform" aria-label="Platform">
+        <span className="plat-arrow" aria-hidden="true">←</span>
+        <a href="#scene-ice">Master Sheet</a>
+        <button type="button" onClick={() => set({ chat: true })}>Conversation</button>
+        <button type="button" onClick={() => set({ settings: true })}>Settings</button>
+        <span className="plat-arrow" aria-hidden="true">→</span>
+      </nav>
+      <p className="footline">Genie — Ice Protocol · Master Sheet, 35 Blocks · WebGL · Sound Opt-In</p>
+    </section>
   </div>;
 }

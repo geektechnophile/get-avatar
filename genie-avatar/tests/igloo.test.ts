@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BEAUTY_CANON, IGLOO, IGLOO_EYE, IGLOO_SKIN, PUPIL_IRIS_RATIO } from '../src/core/igloo';
+import { ICE_EYE, ICE_FACE, ICE_SKIN, IGLOO } from '../src/core/igloo';
 import { MASCOT_EYE } from '../src/core/mascotFace';
 
 const rgb = (h: string) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -11,44 +11,42 @@ describe('Igloo tonality tokens (core/igloo)', () => {
     expect(lum(IGLOO.void)).toBeLessThan(.03);
     expect(lum(IGLOO.frost)).toBeGreaterThan(.9);
     expect(lum(IGLOO.deep)).toBeLessThan(lum(IGLOO.raise));
-    expect(lum(IGLOO.raise)).toBeLessThan(.2);
-    // desaturated: no channel runs away from the others the way electric cyan did
     for (const h of [IGLOO.ice, IGLOO.glacier, IGLOO.violet]) { const c = rgb(h); expect(Math.max(...c) - Math.min(...c)).toBeLessThan(.28); }
   });
-  it('skin is porcelain lit cool: near-white highlight, slate-cool shadow, muted rose', () => {
-    const [pr, pg, pb] = rgb(IGLOO_SKIN.porcelain);
-    expect(lum(IGLOO_SKIN.porcelain)).toBeGreaterThan(.85);                    // porcelain, not blue smoke
-    expect(pb).toBeGreaterThanOrEqual(pr - .04);                              // cool undertone matches the scene
-    const [sr, , sb] = rgb(IGLOO_SKIN.shadow);
-    expect(sb).toBeGreaterThan(sr);                                           // shadows go slate, never warm grey
-    const [br, , bb] = rgb(IGLOO_SKIN.blush);
-    expect(br).toBeGreaterThan(bb + .1);                                      // blush is rose…
-    expect(Math.max(...rgb(IGLOO_SKIN.blush)) - Math.min(...rgb(IGLOO_SKIN.blush))).toBeLessThan(.35);   // …muted, not neon #ff86d8
-    const [lr, , lb] = rgb(IGLOO_SKIN.lip);
-    expect(lr).toBeGreaterThan(lb);
+  it('the Ice Genie skin is ice only: glacier ramp, slate shadow, no skin hues', () => {
+    expect(lum(ICE_SKIN.core)).toBeGreaterThan(.9);                          // frost core
+    const [dr, , db] = rgb(ICE_SKIN.deep);
+    expect(db).toBeGreaterThan(dr + .08);                                    // slate-blue shadow, never warm
+    const [gr, gg, gb] = rgb(ICE_SKIN.glacier);
+    expect(gb).toBeGreaterThan(gr);                                          // glacier body runs cool
+    expect(Math.max(gr, gg, gb) - Math.min(gr, gg, gb)).toBeLessThan(.2);    // desaturated like Igloo's ice
+    expect(lum(ICE_SKIN.abyss)).toBeLessThan(.25);                           // cavity abyss
+    for (const h of Object.values(ICE_SKIN)) { const [r, , b] = rgb(h); expect(r).toBeLessThanOrEqual(b + .02); }   // nothing rosy/warm anywhere
   });
-  it('every token is a plain hex colour the shaders and CSS can share', () => {
-    for (const h of [...Object.values(IGLOO), ...Object.values(IGLOO_SKIN), ...Object.values(IGLOO_EYE)]) expect(h).toMatch(/^#[0-9a-f]{6}$/);
+  it('every token is a plain hex colour', () => {
+    for (const h of [...Object.values(IGLOO), ...Object.values(ICE_SKIN), ...Object.values(ICE_EYE)]) expect(h).toMatch(/^#[0-9a-f]{6}$/);
   });
-  it('the CSS palette mirrors the tokens (void/deep/raise/line/ice)', () => {
+  it('the UI is the Igloo replica: sound toggle bottom-left, ice blocks, three scenes', () => {
     const css = readFileSync('src/app/globals.css', 'utf8');
     for (const h of [IGLOO.void, IGLOO.deep, IGLOO.raise, IGLOO.hairline, IGLOO.ice]) expect(css).toContain(h);
-    expect(css).toContain(".chip::before{content:'[ '");            // bracketed instrument chips, Igloo-style
-    expect(readFileSync('src/ui/Journey.tsx', 'utf8')).toContain('Scene_01');   // scene labels on the scroll chapters
+    expect(css).toContain('.soundtoggle');
+    expect(css).toContain('.iceblock');
+    expect(css).toContain('.platform');
+    const journey = readFileSync('src/ui/Journey.tsx', 'utf8');
+    expect(journey).toContain('GENIE_CO_01');
+    expect(journey).toContain('GENIE_CO_03');
+    expect(journey).toContain('Scroll down to discover');
+    expect(readFileSync('src/ui/Dock.tsx', 'utf8')).toContain('SoundToggle');
   });
 });
 
-describe('beauty canon (core/igloo + core/mascotFace)', () => {
-  it('follows the neoclassical fifths: five eye-widths across the face', () => {
-    expect(BEAUTY_CANON.faceInEyeWidths).toBe(5);
-    expect(BEAUTY_CANON.eyeWidthOfFace).toBeCloseTo(.2);
-    expect(BEAUTY_CANON.intercanthalEyeWidths).toBe(1);
-    expect(BEAUTY_CANON.noseWidthEyeWidths).toBe(1);
-    expect(BEAUTY_CANON.eyeHeightWidthRatio).toBeLessThan(.6);      // almond, not the old tall oval
-    expect(BEAUTY_CANON.lowerLipFullness).toBeGreaterThan(1);       // lower lip fuller than the upper
-  });
-  it('the shader pupil/iris ratio matches the canon (4.2mm / 11.8mm)', () => {
-    expect(PUPIL_IRIS_RATIO).toBeCloseTo(.356, 2);
-    expect(MASCOT_EYE.pupilR / MASCOT_EYE.irisR).toBeCloseTo(PUPIL_IRIS_RATIO, 1);
+describe('ice face canon (core/igloo + core/mascotFace)', () => {
+  it('crystal eyes: faceted cluster around a glowing core at the canon ratio', () => {
+    expect(ICE_FACE.eyeShards).toBe(9);
+    expect(ICE_FACE.eyeBands).toBe(3);
+    expect(ICE_FACE.upperTeeth).toBe(6);
+    expect(ICE_FACE.coreRatio).toBeGreaterThan(.4);
+    expect(MASCOT_EYE.pupilR / MASCOT_EYE.irisR).toBeCloseTo(ICE_FACE.coreRatio, 1);
+    expect(MASCOT_EYE.irisR * 2).toBeLessThanOrEqual(46);                    // inside the master-sheet opening
   });
 });

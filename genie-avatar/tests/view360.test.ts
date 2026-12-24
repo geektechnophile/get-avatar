@@ -43,22 +43,21 @@ describe('360° view constructor (core/view360)', () => {
 
 describe('mascot face (core/mascotFace + presets)', () => {
   const neutral = new Map(MOODS.neutral.face);
-  it('rests on the beauty canon: serene near-closed smile, softly arched brows, calm eyes', () => {
+  it('rests on the master sheet Ice Genie smile: friendly, open, frost-rimed', () => {
     expect(neutral.get(at('mouthSmileLeft'))).toBe(MASCOT_SMILE.mouthSmile);
     expect(neutral.get(at('mouthSmileRight'))).toBe(MASCOT_SMILE.mouthSmile);
-    expect(MASCOT_SMILE.mouthSmile).toBeGreaterThanOrEqual(.3);   // was .62: the cartoon wide grin
-    expect(MASCOT_SMILE.mouthSmile).toBeLessThanOrEqual(.45);
+    expect(MASCOT_SMILE.mouthSmile).toBeGreaterThanOrEqual(.45);
+    expect(MASCOT_SMILE.mouthSmile).toBeLessThanOrEqual(.55);
     expect(neutral.get(at('jawOpen'))).toBe(MASCOT_SMILE.jawOpen);
-    expect(MASCOT_SMILE.jawOpen).toBeLessThan(.12);               // lips nearly closed at rest; speech opens them
+    expect(MASCOT_SMILE.jawOpen).toBeGreaterThan(.1);               // open enough to show shard teeth
+    expect(MASCOT_SMILE.jawOpen).toBeLessThan(.2);
     expect(neutral.get(at('browOuterUpLeft'))).toBeGreaterThan(0);
     expect(neutral.get(at('eyeWideLeft'))).toBeGreaterThan(0);
   });
-  it('eye proportions are human, not the old full-bleed cartoon oval', () => {
-    expect(MASCOT_EYE.irisR).toBeGreaterThanOrEqual(8);           // ~11.8mm iris at face scale
-    expect(MASCOT_EYE.irisR).toBeLessThanOrEqual(12);             // was 19: filled the whole 46px opening
-    expect(MASCOT_EYE.irisR * 2).toBeLessThan(46);                // sclera shows either side, as on a real eye
+  it('crystal eyes fill the traced openings with a glowing core inside', () => {
+    expect(MASCOT_EYE.irisR).toBeGreaterThan(12);                   // shard cluster, master-sheet scale
+    expect(MASCOT_EYE.irisR * 2).toBeLessThanOrEqual(46);           // fits the traced opening (46px wide)
     const ratio = MASCOT_EYE.pupilR / MASCOT_EYE.irisR;
-    expect(ratio).toBeGreaterThan(.3); expect(ratio).toBeLessThan(.45);   // was >.5
-    expect(MASCOT_EYE.lookX).toBeLessThan(MASCOT_EYE.irisR);      // the gaze travels within the visible white
+    expect(ratio).toBeGreaterThan(.4); expect(ratio).toBeLessThan(.55);   // glowing core inside the cluster
   });
 });

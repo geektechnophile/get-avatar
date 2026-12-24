@@ -1,170 +1,147 @@
-# Igloo.inc, reverse-engineered — and the mascot rebuilt in its tonality
+# Igloo.inc reverse-engineered — the Ice Genie, rebuilt from scratch
 
 Reference site: <https://www.igloo.inc/> (Igloo Inc, parent of Pudgy Penguins;
-site by abeto + Bureaux, Awwwards Site of the Year). This document dissects the
-site's UI/tonality and records exactly how the Genie mascot borrows it — with
-one deliberate replacement: **the mascot's cartoon face is gone.** In its place,
-a real human woman's face at pageant ("Miss World") beauty standards, with
-porcelain skin graded to Igloo's icy palette. Tokens live in
-`src/core/igloo.ts`; face proportions in `src/core/mascotFace.ts`.
+built by abeto + Bureaux, Awwwards Site of the Year). The Genie page is now a
+scene-for-scene replica of that UI and background, with the **Ice Genie from
+the 35-block 3D master sheet** (`fitme_mascot_3d_reconstruction_spec.html`,
+upload re-verified byte-identical, md5 `c8beb91d…`) standing where Igloo's
+ice structure stands. The previous mascot faces are scrapped: the cartoon
+tracing presentation and the human-beauty face (one commit, `8162048`) were
+both removed at the user's request. What remains is one mascot, made of ice.
 
-## 1. What igloo.inc actually is
+## 1. Igloo.inc, dissected
 
-A corporate landing page with **no menus, no cards, no DOM text at all** — the
-whole page is one WebGL canvas inside a closed shadow root. Scrolling drives a
-single camera down through a frozen landscape in three scenes:
+A corporate page with no menus, no cards and **no DOM text at all** — one
+WebGL canvas in a closed shadow root, scroll driving a single camera through
+three scenes:
 
-1. **The igloo exterior** — matte-black night, a glowing ice-block igloo in
-   snow. Logo top-left, "Manifesto" top-right, one instruction ("Scroll down
-   to discover"), and a **Sound: Off** toggle bottom-left. Sound never starts
-   on its own; it is opt-in.
-2. **Inside the ice** — each portfolio company is an object **frozen inside
-   its own unique ice block** (`PORTFOLIO_CO_01 — PUDGY PENGUINS`,
-   `PORTFOLIO_CO_02 — OVERPASS`), reached through a diagonal "ice crack"
-   transition: chromatic aberration + frost displacement, and the UI text
-   tears in the shader along with the picture.
-3. **The particle platform** — a glowing ring where thousands of particles
-   swirl and **morph into a new shape for each social link you hover**,
-   changing colour with their speed and glowing while they transform,
-   synced to designed audio.
+1. **Exterior** — matte-black night, a glowing igloo of ice blocks in snow.
+   Rounded wordmark top-left, "Manifesto" top-right, a single instruction
+   ("Scroll down to discover"), and **Sound: Off** bottom-left (opt-in;
+   audio never starts itself).
+2. **Inside the ice** — each venture is an object **frozen in its own unique
+   ice block** (`PORTFOLIO_CO_01 — PUDGY PENGUINS`): a diagonal ice-crack
+   transition (chromatic aberration + frost displacement) composites two
+   offscreen scene textures; the UI text tears in the shader with the picture
+   because the whole interface is drawn in WebGL (MSDF glyphs — glitch is one
+   shader, letter-scramble is an SDF offset, neither touches DOM layout).
+3. **Particle platform** — a glowing ring where particles swirl, change
+   colour with speed, glow while morphing, and settle into a new shape per
+   hovered social link; the selector is bracketed links with dimmed
+   neighbours and thin line arrows.
 
-## 2. The UI language (the part worth stealing)
+Supporting systems worth naming: a **procedural crystal-growth algorithm**
+(each block grows inside a container shape — new content costs a seed, not
+modelling), a custom **VDB-to-browser exporter** compressed smaller than a
+typical image, KTX2 textures, background shader compilation (~1 s first
+paint), and cursor physics — every frame a displacement texture lifts and
+glows the blocks under the pointer over an idle travelling wave.
 
-- **Palette:** near-zero colour. Matte-black void (`#050708`), frost-white
-  task light (`#eef4f3`), glacier blue (`#b7cdd2`), slate shadows, and colour
-  only as faint aurora iridescence (teal `#86cbb8`, violet `#9aa8cc`) at
-  edges. Screenshots are almost monochrome; the glow inside the ice is the
-  only saturated thing.
-- **Type:** small white **monospace** (IBM Plex Mono) everywhere, reading
-  like a lab instrument: `PORTFOLIO_CO_03`, `TEMP 26.60`, dates, leader lines
-  running from the labels to the objects. The rounded IGLOO wordmark is the
-  single loud element.
-- **Controls are built from brackets, slashes and hairlines.** `[ X ]`,
-  `[IG]`, bracketed-corner frames around the current selector, dimmed
-  neighbours, thin line arrows.
-- **All of it is drawn in WebGL**, even the text (MSDF glyphs), for two
-  effects that are expensive in HTML: text **glitch** (one shader) and text
-  **scramble** (a texture offset, no layout recalculation). Scene changes are
-  a fullscreen composite of two offscreen textures cut by a crack-shaped data
-  texture the shader pushes with scroll progress.
-- **Procedural, not modelled:** each ice block grows via a custom crystal-
-  growth algorithm inside a container shape, so new portfolio pieces cost a
-  seed, not a modelling session. Volume (VDB) data for the particle shapes is
-  exported by a custom compressor smaller than a typical image; KTX2
-  textures; shaders compiled in the background so first paint stays ~1 s.
-- **Cursor as force:** the igloo blocks lift and glow under the pointer (a
-  per-frame displacement texture), so hovering feels physical.
-- Mobile is the same three scenes reframed to portrait; sound stays opt-in.
+**Palette:** near-monochrome. Matte-black void `#050708`, frost-white task
+light `#eef4f3`, glacier `#b7cdd2`, slate shadows, and colour only as aurora
+iridescence (teal `#86cbb8`, violet `#9aa8cc`) at edges. **Type:** small
+white monospace (IBM Plex Mono) like a lab instrument — `PORTFOLIO_CO_03`,
+`TEMP 26.60`, dates, hairline leader lines to the objects; the rounded
+wordmark is the only loud element. **Controls:** brackets, slashes,
+hairlines — `[ X ]`, `[IG]`, bracketed-corner frames.
 
-## 3. What we deliberately did *not* copy
+Deliberate non-copy: Igloo's all-text-in-WebGL costs accessibility (no
+screen-reader text, no find/selection). Genie keeps real DOM text and
+replicates the layout, palette and chrome instead; the crack-wipe composite
+is documented here as a future post pass rather than faked.
 
-Igloo puts every word in the canvas: zero DOM text, zero accessibility tree.
-For a talking assistant that would trade away screen readers, find-in-page,
-selection and translation. Genie keeps **real DOM text** and borrows only the
-visual language — bracketed mono chips, hairline rules, instrument readouts,
-matte-black frost palette, opt-in sound label. Same reasoning for the
-transition: our scroll chapters already scrub the camera with GSAP; the crack
-wipe is noted as a future post pass, not faked with CSS.
+## 2. The replica, scene by scene (`src/ui/Journey.tsx`, `src/app/globals.css`)
 
-## 4. The mascot rebuild
+| Igloo | Genie (this build) |
+|---|---|
+| Wordmark top-left | Assistant name, large grotesk, top-left (`.bar .who`) |
+| "Manifesto" top-right | `[ Master Sheet ]` anchor → inside-the-ice scene |
+| `Sound: Off` bottom-left | `[ Sound: Off ]` toggle, bottom-left, opt-in (`SoundToggle`) |
+| "Scroll down to discover" | Same, with an animated hairline, on the exterior scene |
+| Scene 1: igloo in snow | **Ice Genie on a snowfield** in the matte-black void (enlarged sparkle pool in `Scene.tsx` `Air`) |
+| Scene 2: ventures in ice blocks | **GENIE_CO_01 Emotion / _02 Body / _03 Orbit** — capability panels frozen in frosted, corner-bracketed ice blocks with code + readout metas |
+| Scene 3: particle ring + link selector | Scatter chapter (`STOPS` scatter stop) + bracketed platform links `← [ Master Sheet ] [ Conversation ] [ Settings ] →` and the mono footline |
 
-### Skin — porcelain matched to Igloo (`IGLOO_SKIN`)
-| Stop | Hex | Used for |
-|---|---|---|
-| Porcelain | `#e9ebe4` | Lit skin: forehead, nose bridge, cheekbone tops, chin |
-| Mid | `#ddd5c9` | Painting detail kept at 30 % |
-| Shadow | `#aebfc7` | Slate-cool folds, socket, jaw underside |
-| Blush | `#c98f8f` | Natural cheek rose (was neon `#ff86d8`) |
-| Lip / deep / light | `#b5767e` / `#8f4f5c` / `#cb9098` | Muted-rose lips, lower lighter |
-| Teeth | `#f7f1e6` on `#c9b8a6` | Warm pearl against the cool scene |
+The scroll still scrubs one GSAP camera route through all three scenes
+(`STOPS` unchanged); when the camera is inside the ice, the blocks pass like
+Igloo's. Chips everywhere are bracketed mono selectors; pressed = frost
+fill. DOM text, focus outlines and AA-contrast soft type (`#a9bcc2` on
+`#050708`) are kept.
 
-The baked face texture is remapped in `src/gl/face.ts`: luminance drives a
-shadow→mid→porcelain ramp, then the nose is **contoured in-shader** (bridge
-highlight, tip light, nostril and side shadows at the traced sheet
-coordinates), cheekbones are picked out with a highlight over a soft
-under-cheek shadow, the eye sockets get a cool shade, and the lip rings are
-tinted with a cupid's-bow (upper peaks darker, lower lip lighter/full).
+## 3. The Ice Genie — master sheet body, ice-only face
 
-### Eyes — human almond, glacial iris (`MASCOT_EYE`, `IGLOO_EYE`)
-The old face was a tall cyan oval (iris Ø38px in a 46×50px opening, pupil
-half the iris). A human eye on the same face (canon §5) is: opening 46px
-wide, visible height ≈ 21px (ratio 0.45), iris Ø19.2px, pupil Ø7.2px
-(ratio 0.37, canon 4.2/11.8 mm). The shader now:
+**Body** is the master sheet's figure verbatim: the featureless fog spirit
+of `assets/source/fit_me_mascot.png` (spec blocks 01–15: volumetric proxy,
+plume flow-field, density shells, spline spine, tail IK), baked KTX2s,
+52-ARKit morphs, 13 clips. Nothing about the body changed.
 
-- masks the tall eyeball caps to an **almond visible area**, painting the
-  covered top/bottom as lid skin;
-- paints warm-white sclera with cool corners and a shaded inner corner;
-- paints a **glacial iris**: slate centre `#2e4a63` → steel `#5f87a3`,
-  lighter collarette ring, radial fibres, and a near-black **limbal ring**;
-- lays a soft upper-lid shade, a **lash line with an outer flick**, and a
-  pale lower waterline over it;
-- keeps two catchlights (key window + faint bounce) so gaze reading works.
+**Face** is made of ice elements only (`src/gl/face.ts`, palette
+`ICE_SKIN`/`ICE_EYE` in `src/core/igloo.ts`, sizes in `src/core/mascotFace.ts`):
 
-Gaze travel shrinks to 7×4px so the iris moves *within* the visible white,
-like a real eye. Blinks, saccades and head-follow are unchanged (engine
-micro-life layer).
+- **Skin tone = Igloo's ice:** luminance of the painting drives a
+  deep-glacier `#4d6d84` → glacier `#a8c8d4` → frost-core `#eef7f7` ramp;
+  translucent rim light, curl-field facet sparkles, slate socket shadow.
+  No skin hues exist in the ramp.
+- **Eyes:** each master-sheet opening holds a **crystal shard cluster** —
+  9 radial facets (hashed per shard, banded), sinking to abyss glacier at
+  the rim under a frost rim, around a **glowing frost core** that drifts
+  with gaze (spec block 17) and lifts with voice (`face.glow`). Upper-lid
+  ice shadow and facet glints do the work lashes used to do.
+- **Nose:** a faceted crystal ridge — segmented highlight down the bridge,
+  lit tip, dark nostril cavities.
+- **Mouth:** abyss-glacier cavity, **pointed shard teeth** (faceted
+  alternation, translucent tips), white frost-rime lip edges, glossy
+  glacier ice tongue. Rest = the master's friendly open smile
+  (`mouthSmile .48`, `jawOpen .14`).
 
-### Nose and mouth — canon geometry (rebake) + shader contour (live)
-`tools/assets/face_mesh.py` is updated for the next `npm run assets`:
-almond lid outlines (upper lid lowered, lower raised, outer corner lifted),
-a straighter higher bridge, defined tip and alar wings, higher cheekbones,
-cupid's-bow ridge + 1.3× lower lip, gentler brow arch. The face texture step
-now prefers **`assets/source/igloo_mascot_face_master.png`** (the generated
-beauty master: glacial almond eyes, straight nose, cupid's-bow rose lips,
-porcelain ice skin, smoke dissolving from the hair) and falls back to the
-traced cartoon master if it is absent. Align that image into the 280px face
-square (`X0,Y0,SZ` in `face_mesh.py`) before rebaking; the sandbox here has
-no `ktx`/imaging stack, so the shipped GLB/KTX2 are untouched and the live
-preview gets the new face from the shader remap above.
+The new concept master `assets/source/ice_genie_face_master.png` (friendly
+crystal-facet face dissolving into frost smoke) is what `face_mesh.py`
+prefers for the face texture on the next rebake; geometry tracing is back
+to the master sheet's own outlines, and the human-beauty master from
+`8162048` was deleted ("scrap").
 
-Resting expression (`MASCOT_SMILE`): mouthSmile .62 → **.38**, jawOpen .2 →
-**.07** — a serene pageant smile, lips nearly closed; speech layers open the
-mouth over it as before, and the 200 ms settle test now settles to the new
-rest.
+## 4. Rig behaviour, Igloo-style
 
-### Smoke, air and particles — cooled to the Igloo register
-- `fogLight` shadows: saturated violet-blue → slate `#485e75`-register
-  (`vec3(.30,.38,.46)` / fold `vec3(.55,.64,.72)`); rims become glacier
-  (`vec3(.45,.72,.88)`) and desaturated aurora violet — iridescence at the
-  edges only, exactly Igloo's rule.
-- Shells mix toward glacier slate, not `#3464ff`; chest glow is pale ice.
-- Particles: glacier wisps + frost-white motes + slate grey (was electric
-  blue). The morph-with-speed behaviour Igloo uses in its footer is already
-  our compute puffs' scatter/flow behaviour.
-- Air: matte-black void with a pale frost halo behind the figure and a
-  desaturated pool under the tail (was night-blue `#060818`).
-- Post: bloom threshold raised (.72 → .80), radius tightened — frost glow,
-  not neon.
+Igloo's rig is per-frame shader displacement: an idle travelling wave plus
+cursor push, written to a data texture, blocks glowing as they lift, the
+whole igloo revealed layer-by-layer in the intro. The map onto Genie is
+exact, and already shipped:
 
-### UI chrome — instrument style (`globals.css`, `Journey`, `Dock`, `View360`)
-- Palette variables now mirror `core/igloo.ts`; corners square up (16px →
-  4–6px), surfaces go matte black under hairline borders.
-- Chips are **bracketed mono uppercase** (`[ Calm ]`), pressed = frost fill.
-- Wordmark and status are mono instrument type; the sound button carries a
-  visible `SOUND ON/OFF` label (Igloo's opt-in toggle, as real text).
-- Each scroll chapter gains an eyebrow leader line: `[ Scene_01 · First
-  contact ]` … `[ Scene_06 · Command ]` — the `PORTFOLIO_CO_xx` tell,
-  adapted to scenes.
-- The 360° readout is an instrument line (`AZ 045°`); the composer, chat and
-  settings use hairlines and slate instead of the old indigo/lilac.
+| Igloo | Genie |
+|---|---|
+| Idle wave over blocks | `drift()` swell in `smoke.ts`, energy-scaled |
+| Cursor lift + glow | Pointer/scroll **scatter + push** (`smoke.push` from chest velocity, lagging wisps — the `rig.ts` spring chains) |
+| Layer-by-layer reveal | `smoke.appear` gather-in on load |
+| Single `multi_draw` igloo | One skinned core + shells + one compute particle draw; live call/triangle readout in Settings (budget <100 calls) |
+| Particles morph per link, colour by speed | GPU puffs: curl flow left behind by motion, scatter on the platform chapter; colour cools to slate/frost |
 
-## 5. The beauty canon used (`BEAUTY_CANON`)
-Neoclassical fifths: the face is **five eye-widths** across; the interspace
-between the eyes is **one eye-width**; nose (alar) width equals that
-interspace; iris Ø11.8 mm, pupil Ø4.2 mm on a ~140 mm face; almond visible
-height/width ≈ 0.45; lower lip ≈ 1.3× the upper. These are the numbers in
-`src/core/igloo.ts`, asserted in `tests/igloo.test.ts` against the shader's
-`MASCOT_EYE`, with the resting-expression expectations updated in
-`tests/view360.test.ts`.
+Plus the master sheet's own layer stack (blocks 22–28), unchanged: base
+clip → mood morphs → visemes → gaze/head → secondary curl physics, with
+blinks every 2–4 s. Nothing in the engine changed this build — only what
+the layers paint.
 
-## 6. To bake the new master into the shipped model (local machine)
-1. Align `assets/source/igloo_mascot_face_master.png` to the face square
-   traced in `face_mesh.py` (`X0=400, Y0=165, SZ=280` in the 1024px master),
-   or retrace `EYES/MU/ML/BROW` to the new artwork and update `MASCOT_EYE`
-   sheet-pixel numbers to match.
-2. `npm run assets` (needs NumPy/SciPy/OpenCV + the `ktx` tool). This
-   regenerates the face geometry (almond lids, canon surface), `genie_face`
-   texture from the new master, and KTX2s.
-3. The shader contouring in `face.ts` is a safety net: with a correctly
-   traced almond geometry it still agrees (same centres), but the visible
-   mask can then be widened to the traced opening.
+## 5. Tokens & canon (`src/core/igloo.ts`, asserted in `tests/igloo.test.ts`)
+
+`IGLOO` palette (void/deep/raise/hairline/frost/glacier/ice/aurora/violet),
+`ICE_SKIN` ramp, `ICE_EYE` crystal colours, `ICE_FACE` (9 eye shards, 3
+bands, core ratio 0.48, 6 upper teeth, 5 nose facets). CSS variables in
+`globals.css` mirror the palette hexes; tests pin both.
+
+## 6. Rebake (local machine)
+
+`npm run assets` as before (NumPy/SciPy/OpenCV + `ktx`): align
+`ice_genie_face_master.png` into the face square (`X0,Y0,SZ` in
+`face_mesh.py`) or keep the traced master-sheet face texture — the shader
+paints the ice face over either. The sandbox still lacks the
+`ktx`/imaging stack, so shipped GLB/KTX2 are untouched and this build's
+face/UI/smoke changes are all runtime code.
+
+## Change history
+
+- `2cb4a40` — mascot eyes/mouth + 360° constructor (cartoon tracing build).
+- `c925f41`/`1c5160a` — agent_turn wiring, smoke_energy, master albedo.
+- `d3819ae` — uploaded mascot as body albedo source.
+- `8162048` — human-beauty face in Igloo tonality. **Scrapped** by the
+  user in favour of this build.
+- This build — UI regenerated from scratch as an Igloo replica;
+  Ice Genie with an ice-elements-only face.
