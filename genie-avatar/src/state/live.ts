@@ -8,5 +8,5 @@ export const live = {
   orbit: { yaw: 0, pitch: 0, speed: 0, held: false, goal: null as number | null, auto: false, zoom: 1 },
   /** How far the genie itself has turned toward the viewer. Radians. */
   turn: 0,
-  fps: 0, particles: 0, frame: 0, source: 'none',
+  fps: 0, particles: 0, frame: 0, source: 'none', calls: 0, triangles: 0,
 };
