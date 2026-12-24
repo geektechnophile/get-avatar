@@ -33,14 +33,15 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import gsap from 'gsap';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const stage = document.getElementById('stage');
 const loaderEl = document.getElementById('loader');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
-const FOG_COLOR = new THREE.Color(0xa7b1bf);
-const FOG_DENSITY = 0.042;
+const FOG_COLOR = new THREE.Color(0xaeb8c4);
+const FOG_DENSITY = 0.058;
 
 /* ---------------- platforms ---------------- */
 const PLATFORMS = [
@@ -252,15 +253,20 @@ stage.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = FOG_COLOR.clone();
 scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
+{ // environment reflections for the plinth gloss (v3)
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.4;
+}
 const camera = new THREE.PerspectiveCamera(42, stage.clientWidth / stage.clientHeight, 0.1, 80);
 camera.position.set(0, 2.05, 7.3);
-camera.lookAt(0, 0.1, 0);
+camera.lookAt(0, 0.22, 0);
 
 scene.add(new THREE.AmbientLight(0xdfe8f2, 0.55));
 const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
 keyLight.position.set(0.5, 6, 2.2); scene.add(keyLight);
 const rim = new THREE.PointLight(0xbfd4ff, 14, 20); rim.position.set(-4.5, 2.2, -3.5); scene.add(rim);
-const haloLight = new THREE.PointLight(0xffffff, 34, 16); haloLight.position.set(0, 3.1, 0.4); scene.add(haloLight);
+const haloLight = new THREE.PointLight(0xffffff, 46, 18); haloLight.position.set(0, 3.1, 0.4); scene.add(haloLight);
 
 /* --- sky dome: vertical gradient dissolving into the fog colour --- */
 {
@@ -274,10 +280,10 @@ const haloLight = new THREE.PointLight(0xffffff, 34, 16); haloLight.position.set
         void main(){
           float h = normalize(vP).y;
           vec3 top = vec3(0.87, 0.90, 0.94);
-          vec3 mid = vec3(0.655, 0.694, 0.749);
-          vec3 bot = vec3(0.42, 0.46, 0.53);
-          vec3 col = mix(mid, top, smoothstep(0.04, 0.62, h));
-          col = mix(bot, col, smoothstep(-0.55, 0.06, h));
+          vec3 mid = vec3(0.682, 0.722, 0.769);
+          vec3 bot = vec3(0.52, 0.56, 0.62);
+          vec3 col = mix(mid, top, smoothstep(0.02, 0.75, h));
+          col = mix(bot, col, smoothstep(-0.18, 0.10, h));
           gl_FragColor = vec4(col, 1.0);
         }`,
     })
@@ -300,7 +306,7 @@ function radialTexture(size, draw) {
   });
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(42, 64),
-    new THREE.MeshStandardMaterial({ color: 0x707a89, roughness: 0.85, metalness: 0.08, alphaMap: floorAlpha, transparent: true })
+    new THREE.MeshStandardMaterial({ color: 0x7d8794, roughness: 0.85, metalness: 0.08, alphaMap: floorAlpha, transparent: true })
   );
   floor.rotation.x = -Math.PI / 2; floor.position.y = -1.62; stageGroup.add(floor);
 }
@@ -308,20 +314,22 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
 {
   const plinthTopTex = radialTexture(512, (g, s) => {
     const grad = g.createRadialGradient(s/2, s/2, 10, s/2, s/2, s/2);
-    grad.addColorStop(0, '#8b95a4'); grad.addColorStop(0.7, '#7c8593'); grad.addColorStop(1, '#687180');
+    grad.addColorStop(0, '#9aa5b3'); grad.addColorStop(0.55, '#828c9a'); grad.addColorStop(0.85, '#a3adb9'); grad.addColorStop(1, '#98a2b0');
     g.fillStyle = grad; g.fillRect(0, 0, s, s);
     for (let r = 26; r < s/2; r += 26) {
       g.beginPath(); g.arc(s/2, s/2, r, 0, Math.PI * 2);
-      g.strokeStyle = `rgba(255,255,255,${0.05 + Math.random() * 0.12})`; g.lineWidth = 1 + Math.random() * 1.4; g.stroke();
+      g.shadowColor = 'rgba(255,255,255,.28)'; g.shadowBlur = 5;
+      g.strokeStyle = `rgba(255,255,255,${0.05 + Math.random() * 0.12})`; g.lineWidth = 1 + Math.random() * 1.4; g.stroke(); g.shadowBlur = 0;
     }
     for (let i = 0; i < 1100; i++) {
       g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.06)' : 'rgba(20,28,40,.07)';
       g.fillRect(Math.random() * s, Math.random() * s, 1.6, 1.6);
     }
   });
-  const sideBase = new THREE.MeshStandardMaterial({ color: 0x5d6572, metalness: 0.2 });
-  const topMat = new THREE.MeshStandardMaterial({
-    map: plinthTopTex, color: 0xb9c2ce, roughness: 0.42, metalness: 0.14,
+  const sideBase = new THREE.MeshStandardMaterial({ color: 0x66707e, metalness: 0.5, envMapIntensity: 0.55 });
+  const topMat = new THREE.MeshPhysicalMaterial({
+    map: plinthTopTex, color: 0xb9c2ce, roughness: 0.30, metalness: 0.05,
+    clearcoat: 0.55, clearcoatRoughness: 0.38, envMapIntensity: 0.75,
     roughnessMap: plinthTopTex, bumpMap: plinthTopTex, bumpScale: 0.04,
   });
   const defs = [
@@ -329,7 +337,7 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
   ];
   defs.forEach((d, i) => {
     const sideMat = sideBase.clone();
-    sideMat.roughness = i % 2 ? 0.36 : 0.62; // alternate satin / matte rings
+    sideMat.roughness = i % 2 ? 0.30 : 0.52; // alternate satin / matte rings
     const m = new THREE.Mesh(
       new THREE.CylinderGeometry(d.r, d.r, 0.1, 72),
       i === defs.length - 1 ? [sideMat, topMat, sideMat] : sideMat
@@ -344,15 +352,38 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4),
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0.85 }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = -1.23; blob.renderOrder = 1; plinth.add(blob);
+  // glossy rim catching the halo light (v3)
+  const rimMat = new THREE.MeshPhysicalMaterial({ color: 0xaab6c4, roughness: 0.24, metalness: 0.08, clearcoat: 0.7, clearcoatRoughness: 0.3, envMapIntensity: 0.9 });
+  const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.045, 14, 90), rimMat);
+  rimTorus.rotation.x = Math.PI / 2; rimTorus.position.y = -1.26; plinth.add(rimTorus);
+  // fog skirt melting the plinth base into the floor (v3)
+  const skirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.5, 5.8, 0.42, 72, 1, true),
+    new THREE.ShaderMaterial({
+      uniforms: { uFogColor: { value: FOG_COLOR } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: 'varying float vY; void main(){ vY = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 uFogColor; varying float vY; void main(){ float a = smoothstep(0.21, -0.21, vY) * 0.5; gl_FragColor = vec4(uFogColor, a); }',
+    })
+  );
+  skirt.position.y = -1.43; skirt.renderOrder = 1; plinth.add(skirt);
+  // soft fog pool disc under the plinth
+  const poolTex = radialTexture(256, (g, s2) => {
+    const gr = g.createRadialGradient(s2/2, s2/2, 6, s2/2, s2/2, s2/2);
+    gr.addColorStop(0, 'rgba(174,184,196,.55)'); gr.addColorStop(0.7, 'rgba(174,184,196,.28)'); gr.addColorStop(1, 'rgba(174,184,196,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
+  });
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(6.4, 48),
+    new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false }));
+  pool.rotation.x = -Math.PI / 2; pool.position.y = -1.605; pool.renderOrder = 1; plinth.add(pool);
 }
 /* overhead halo: HDR core + glow torus + flat additive glow disc */
-const halo = new THREE.Group(); halo.position.y = 3.08; stageGroup.add(halo);
+const halo = new THREE.Group(); halo.position.y = 2.92; stageGroup.add(halo);
 {
-  const coreMat = new THREE.MeshBasicMaterial(); coreMat.color.setRGB(2.4, 2.4, 2.4); // HDR > bloom threshold
+  const coreMat = new THREE.MeshBasicMaterial(); coreMat.color.setRGB(3.2, 3.2, 3.2); // HDR > bloom threshold
   const core = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.04, 16, 140), coreMat);
   core.rotation.x = Math.PI / 2; halo.add(core);
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.17, 16, 140),
-    new THREE.MeshBasicMaterial({ color: 0xdfeaf5, transparent: true, opacity: 0.17, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.22, 16, 140),
+    new THREE.MeshBasicMaterial({ color: 0xdfeaf5, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false }));
   glow.rotation.x = Math.PI / 2; halo.add(glow);
   const echo = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.018, 12, 120),
     new THREE.MeshBasicMaterial({ color: 0xcfdce8, transparent: true, opacity: 0.5 }));
@@ -362,8 +393,8 @@ const halo = new THREE.Group(); halo.position.y = 3.08; stageGroup.add(halo);
     gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(0.45, 'rgba(230,240,250,.28)'); gr.addColorStop(1, 'rgba(230,240,250,0)');
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
   });
-  const disc = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.6),
-    new THREE.MeshBasicMaterial({ map: discTex, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 9.2),
+    new THREE.MeshBasicMaterial({ map: discTex, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   disc.rotation.x = Math.PI / 2; disc.position.y = -0.08; halo.add(disc);
 }
 const cone = new THREE.Mesh(
@@ -371,10 +402,29 @@ const cone = new THREE.Mesh(
   new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'varying vec2 vUv; void main(){ float a = pow(vUv.y, 1.9) * 0.12; gl_FragColor = vec4(vec3(0.92,0.97,1.0), a); }',
+    fragmentShader: 'varying vec2 vUv; void main(){ float a = pow(vUv.y, 1.9) * 0.17; gl_FragColor = vec4(vec3(0.92,0.97,1.0), a); }',
   })
 );
 cone.position.y = 0.78; stageGroup.add(cone);
+/* layered atmosphere cards: soft fog banks at increasing depth (v3) */
+{
+  const cardMat = (op) => new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: op }, uFogColor: { value: FOG_COLOR } },
+    transparent: true, depthWrite: false,
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: /* glsl */`
+      uniform float uOpacity; uniform vec3 uFogColor; varying vec2 vUv;
+      void main(){
+        float band = smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+        float side = smoothstep(0.0, 0.30, vUv.x) * (1.0 - smoothstep(0.70, 1.0, vUv.x));
+        gl_FragColor = vec4(uFogColor, band * side * uOpacity);
+      }`,
+  });
+  [[34, 11, -6, 1.0, 0.10], [46, 14, -11, 1.4, 0.16], [58, 18, -17, 1.8, 0.22]].forEach(([w, h, z, y, op]) => {
+    const card = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cardMat(op));
+    card.position.set(0, y, z); card.renderOrder = 0; stageGroup.add(card);
+  });
+}
 
 /* --- reactive collision cylinder (spider-web cage) --- */
 const CAGE_R = 1.58, CAGE_BOTTOM = -1.24, CAGE_H = 4.35;
@@ -572,9 +622,86 @@ sculpture.add(particles);
 /* ---------------- post: controlled HDR bloom (v2) ---------------- */
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(stage.clientWidth, stage.clientHeight), 0.34, 0.55, 0.9);
+const bloom = new UnrealBloomPass(new THREE.Vector2(stage.clientWidth, stage.clientHeight), 0.38, 0.5, 0.88);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+
+/* ---------------- in-scene floor HUD (v3): labels + bracket on the plinth ----------------
+   The selector lives IN the 3D scene on the plinth top (like the original):
+   canvas-texture labels ride a carousel arc, the bracket reticle tracks the
+   active label, and the current label scrambles in sync with the morph spring.
+   MeshBasicMaterial with fog:true gives depth blending into the atmosphere. */
+const SCRAMBLE_CHARS = '!<>-_\\/[]{}=+*^?#01';
+let carouselFloat = 1, carouselFrom = 1, carouselTo = 1;
+const labelTextures = {}, labelMeshes = {};
+function drawLabelText(id, text, p = 1, glitch = 0) {
+  const rec = labelTextures[id]; if (!rec) return;
+  const g = rec.cv.getContext('2d');
+  g.clearRect(0, 0, 512, 128);
+  g.font = '500 54px "IBM Plex Mono", monospace';
+  try { g.letterSpacing = '10px'; } catch (e) { /* older canvas impls */ }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  let txt = text;
+  if (!REDUCED && p < 0.99) {
+    const done = Math.floor(p * text.length);
+    txt = text.slice(0, done) + text.slice(done).split('').map(ch =>
+      ch === ' ' ? ' ' : SCRAMBLE_CHARS[(Math.random() * SCRAMBLE_CHARS.length) | 0]).join('');
+  }
+  const pass = (dx, col, al) => { g.globalAlpha = al; g.fillStyle = col; g.fillText(txt, 256 + dx, 68); };
+  if (glitch > 0.02) { pass(-3 * glitch, '#ff6a6a', 0.55 * glitch); pass(3 * glitch, '#5ab0ff', 0.55 * glitch); }
+  pass(0, '#ffffff', 1); g.globalAlpha = 1;
+  rec.tex.needsUpdate = true;
+}
+PLATFORMS.forEach((pl) => {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  labelTextures[pl.id] = { cv, tex };
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.375),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: true })
+  );
+  mesh.rotation.order = 'YXZ'; mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 5;
+  plinth.add(mesh);
+  labelMeshes[pl.id] = mesh;
+  drawLabelText(pl.id, pl.label, 1, 0);
+});
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() =>
+  PLATFORMS.forEach((pl) => drawLabelText(pl.id, pl.label, 1, 0)));
+// bracket reticle: four corner L-strips riding the current label
+const bracket = new THREE.Group(); bracket.rotation.order = 'YXZ'; plinth.add(bracket);
+{
+  const bm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, fog: true, depthWrite: false });
+  const BW = 0.84, BH = 0.25, HL = 0.24, VL = 0.17, TH = 0.022;
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sy]) => {
+    const h = new THREE.Mesh(new THREE.PlaneGeometry(HL, TH), bm);
+    h.position.set(sx * (BW - HL / 2), sy * BH, 0.02); h.renderOrder = 6; bracket.add(h);
+    const v = new THREE.Mesh(new THREE.PlaneGeometry(TH, VL), bm);
+    v.position.set(sx * BW, sy * (BH - VL / 2), 0.02); v.renderOrder = 6; bracket.add(v);
+  });
+  bracket.userData.mat = bm;
+}
+function carouselDelta(i) { let d = ((i - carouselFloat) % 3 + 3) % 3; if (d > 1.5) d -= 3; return d; }
+function updateFloorHud() {
+  PLATFORMS.forEach((pl, i) => {
+    const d = carouselDelta(i), a = d * 0.62, mesh = labelMeshes[pl.id], ad = Math.abs(d);
+    mesh.position.set(Math.sin(a) * 1.42, -1.218, Math.cos(a) * 1.42);
+    mesh.rotation.y = a;
+    const sc = 1 + 0.14 * clamp(1 - ad, 0, 1);
+    mesh.scale.set(sc, sc, 1);
+    mesh.material.opacity = clamp(1.12 - ad * 0.72, 0, 1);
+    mesh.visible = ad < 1.45;
+  });
+  const cd = carouselDelta(currentIdx), ca = cd * 0.62;
+  bracket.position.set(Math.sin(ca) * 1.42, -1.206, Math.cos(ca) * 1.42);
+  bracket.rotation.y = ca;
+  const grip = 1 + clamp(Math.abs(morphSpring.v) * 0.10, 0, 0.22); // brackets breathe with spring velocity
+  bracket.scale.set(grip, grip, 1);
+  bracket.userData.mat.opacity = 0.88 + 0.12 * clamp(1 - Math.abs(cd), 0, 1);
+  if (morphSpring.active) { // scramble locked to the morph timer
+    const pp = clamp(morphSpring.x, 0, 1);
+    drawLabelText(PLATFORMS[currentIdx].id, PLATFORMS[currentIdx].label, 1 - Math.pow(1 - pp, 3), Math.sin(Math.PI * pp));
+  }
+}
 
 /* ---------------- HUD: selector + scramble ---------------- */
 const selWrap = document.querySelector('.hud-selector');
@@ -621,6 +748,8 @@ function switchTo(idx, dir = 1, intensity = 1) {
   } else curFromShape = curToShape;
   curToShape = SHAPES[PLATFORMS[idx].id];
   currentIdx = idx; lastSwitchDir = dir;
+  carouselFrom = carouselFloat;
+  { let cand = carouselTo + dir; while ((((cand % 3) + 3) % 3) !== idx) cand += dir; carouselTo = cand; }
   pGeo.attributes.position.array.set(curFromShape);
   pGeo.attributes.position.needsUpdate = true;
   pGeo.setAttribute('aTarget', new THREE.BufferAttribute(curToShape.slice(), 3));
@@ -632,7 +761,7 @@ function switchTo(idx, dir = 1, intensity = 1) {
     .to(pUniforms.uBurst, { value: 0, duration: REDUCED ? 0.3 : 1.25, ease: 'power2.inOut' });
   gsap.fromTo(plinth.position, { x: dir * 0.45 }, { x: 0, duration: 2.6, ease: 'power3.out', overwrite: 'auto' });
   gsap.fromTo(halo.scale, { x: 1, y: 1, z: 1 }, { x: 1.045, y: 1, z: 1.045, duration: 0.45, yoyo: true, repeat: 1, ease: 'power2.out' });
-  gsap.fromTo(haloLight, { intensity: 52 }, { intensity: 34, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
+  gsap.fromTo(haloLight, { intensity: 74 }, { intensity: 46, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
   // burst hits around the cage as particles spray outward
   for (let k = 0; k < 7; k++) spawnImpact(Math.random(), 0.32 + Math.random() * 0.4, 0.55 + Math.random() * 0.45);
   rotVel += dir * 0.55;
@@ -712,8 +841,8 @@ function onResize() {
   composer.setSize(w, h);
   camera.aspect = w / h;
   camera.position.z = camera.aspect < 0.9 ? 8.8 : 7.3;
-  camera.position.y = camera.aspect < 0.9 ? 2.2 : 2.05;
-  camera.lookAt(0, 0.1, 0);
+  camera.position.y = camera.aspect < 0.9 ? 2.3 : 2.05;
+  camera.lookAt(0, 0.22, 0);
   camera.updateProjectionMatrix();
   const dbH = renderer.domElement.height;
   pUniforms.uScale.value = dbH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
@@ -786,6 +915,14 @@ function animate(now) {
     if (!morphSpring.active) setScrambleProgress(PLATFORMS[currentIdx].label, 1);
   }
 
+  // carousel angle locked to the morph spring (floor labels + scramble ride the 3D)
+  {
+    const raw = morphSpring.x;
+    const cp = clamp(raw * raw * raw * (raw * (raw * 6 - 15) + 10), 0, 1);
+    carouselFloat = morphSpring.active ? lerp(carouselFrom, carouselTo, cp) : carouselTo;
+  }
+  updateFloorHud();
+
   // rotation: idle drift + drag inertia decay
   if (!dragging) {
     sculpture.rotation.y += rotVel * dt + (REDUCED ? 0 : 0.055 * dt);
@@ -823,7 +960,7 @@ function animate(now) {
   plexus.position.y = Math.sin(now * 0.0003) * 0.08;
   dust.rotation.y += dt * 0.012;
   dust.position.y = Math.sin(now * 0.0002) * 0.12;
-  if (!gsap.isTweening(haloLight)) haloLight.intensity = 34 + Math.sin(now * 0.0011) * 2.5;
+  if (!gsap.isTweening(haloLight)) haloLight.intensity = 46 + Math.sin(now * 0.0011) * 3;
 
   composer.render();
   if (firstFrame) { firstFrame = false; loaderEl.classList.add('done'); }

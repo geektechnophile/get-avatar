@@ -63,3 +63,19 @@ Compared side-by-side with igloo.inc (see `../ux-screenshots/08–10`):
 | Weak overhead halo | HDR-white torus core (colour ×2.4) + additive glow torus + flat glow disc, synced with the shader's top light vector |
 | Abrupt HUD label swaps | Scramble progress is driven by the morph spring value each frame; selector shifts with rotation/morph momentum |
 | Audio not reacting | Whoosh intensity ∝ drag velocity, settle chime on spring landing, master lowpass brightness follows burst/stir energy |
+
+## v3 — pedestal gloss, atmosphere, in-scene HUD
+
+- **Pedestal** — clearcoat physical material + PMREM room environment for reflective gloss,
+  per-ring roughness/metalness variation, soft-blurred frost rings, glossy rim torus,
+  and a fog skirt + fog pool disc melting the base into the floor.
+- **Atmosphere** — stronger `FogExp2` (0.058) matched to a widened dome horizon band,
+  plus three layered fog-bank cards at increasing depth; floor edge dissolves into fog.
+- **Halo** — lowered into frame, HDR core ×3.2, brighter glow torus/disc and key light,
+  so the ring visibly motivates the particle top-down lighting.
+- **In-scene HUD** — the Medium / LinkedIn / X labels and the bracket reticle now live
+  **on the plinth in 3D** (canvas-texture planes with fog + depth blending), riding a
+  carousel arc locked to the morph-spring progress. The active label scrambles with
+  RGB-split glitch by the same spring value; brackets breathe with spring velocity.
+  The old DOM selector is retained only as a visually-hidden accessible equivalent
+  (revealed on focus).
