@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Igloo Inc — parent company to Pudgy Penguins and OverpassIP</title>
+<meta name="description" content="Introducing Igloo Inc, the parent company to Pudgy Penguins and OverpassIP. Our mission is to create the largest onchain community, driving the consumer crypto revolution.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23a0a5b1'/%3E%3Cpath d='M10 48a22 20 0 0 1 44 0z' fill='none' stroke='white' stroke-width='4'/%3E%3Cpath d='M18 48a14 16 0 0 1 28 0' fill='none' stroke='white' stroke-width='3'/%3E%3Crect x='10' y='48' width='44' height='3' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Baloo+2:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body data-section="0">
+<div id="app">
+
+  <!-- Screen 01 · Loading -->
+  <div id="loader" role="status" aria-label="Loading Igloo Inc experience">
+    <div id="loadPct">0%</div>
+    <div class="loadline"><i id="loadBar"></i></div>
+    <p>IGLOO INC — ENTERING THE ICE</p>
+  </div>
+
+  <!-- persistent chrome -->
+  <header id="chromeTop" class="chrome" style="--d:.05s">
+    <div class="brand">
+      <a class="logo" href="#/" id="logoHome" aria-label="Igloo Inc — back to the igloo">IGLOO</a>
+      <p class="copy">© 2026 IGLOO INC.<br>ALL RIGHTS RESERVED</p>
+    </div>
+    <button id="manifestoBtn" class="mono-btn" aria-haspopup="dialog">////// Manifesto</button>
+    <button id="closeBtn" class="framed" aria-label="Close portfolio page">
+      CLOSE <span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
+    </button>
+  </header>
+
+  <!-- the one journey: three sections, scroll = camera, loops forever -->
+  <main id="stage" aria-label="Igloo Inc interactive journey. Use scroll, arrow keys, or swipe to travel between three scenes: the igloo, the portfolio ice field, and the social platform.">
+    <section class="layer on" id="layer-hero" aria-label="Scene 1: an igloo on a snowy mountain">
+      <canvas id="cvHero" aria-hidden="true"></canvas>
+      <p class="sr-only">Igloo Inc headquarters: an igloo of ice blocks on a snowy mountain. Move your pointer near the igloo and its blocks lift, spread and glow. Scroll down to travel inside the ice.</p>
+    </section>
+
+    <section class="layer" id="layer-portfolio" aria-label="Scene 2: the portfolio, frozen in ice">
+      <canvas id="cvPortfolio" aria-hidden="true"></canvas>
+      <button class="block-hit" id="hitPudgy" aria-label="Open the Pudgy Penguins portfolio page"></button>
+      <button class="block-hit" id="hitOverpass" aria-label="Open the OverpassIP portfolio page"></button>
+      <p class="sr-only">Two blocks of ice. Inside the first, the Pudgy Penguins logo is frozen. Inside the second, the OverpassIP logo is frozen. Activate the Pudgy Penguins or OverpassIP buttons to open their pages.</p>
+    </section>
+
+    <section class="layer" id="layer-social" aria-label="Scene 3: the social platform">
+      <canvas id="cvSocial" aria-hidden="true"></canvas>
+      <p class="sr-only">A sculpture of particles on a round platform. Use the platform selector below, or the left and right arrow keys, to morph it between the LinkedIn penguin, the X logo and the Medium M. Activate the current platform name to open Igloo on that network.</p>
+    </section>
+
+    <div id="crack" aria-hidden="true"></div>
+  </main>
+
+  <!-- social selector -->
+  <div id="socialUI" class="chrome" style="--d:.15s" role="group" aria-label="Choose a social platform shape">
+    <button class="sel-arrow" id="selPrev" aria-label="Previous platform">←</button>
+    <div class="sel-items" id="selItems"></div>
+    <button class="sel-arrow" id="selNext" aria-label="Next platform">→</button>
+  </div>
+
+  <p id="skipHint">CLICK · SCROLL · PRESS ANY KEY TO SKIP INTRO</p>
+
+  <footer id="chromeBottom" class="chrome" style="--d:.35s">
+    <div class="bl">
+      <p id="hint">Scroll down to discover ↓</p>
+      <button id="soundBtn" aria-pressed="false"><span class="dot"></span><span id="soundLabel">Sound: Off</span></button>
+    </div>
+    <div class="br">
+      <button id="indexBtn" aria-haspopup="dialog">SCREENS<b id="screenCount">12</b></button>
+      <p id="sectLabel"><span class="sect-name">01 — IGLOO</span></p>
+    </div>
+  </footer>
+
+  <nav id="sectionDots" aria-label="Journey sections">
+    <button data-goto="0" aria-current="true">01</button>
+    <button data-goto="1" aria-current="false">02</button>
+    <button data-goto="2" aria-current="false">03</button>
+  </nav>
+
+  <p class="sr-only" aria-live="polite" id="announcer"></p>
+
+  <!-- Screen 06 / 07 · portfolio detail pages -->
+  <section id="detail" hidden aria-label="Portfolio company page" tabindex="-1">
+    <svg class="d-block" viewBox="0 0 400 400" aria-hidden="true">
+      <polygon id="dPoly" points="200,18 348,78 386,214 322,362 168,388 42,318 22,168 96,54" fill="rgba(190,210,235,.16)" stroke="rgba(255,255,255,.55)" stroke-width="1.5"/>
+      <polyline points="200,18 196,190 322,362" fill="none" stroke="rgba(255,255,255,.3)"/>
+      <polyline points="96,54 196,190 386,214" fill="none" stroke="rgba(255,255,255,.3)"/>
+      <polyline points="42,318 196,190 168,388" fill="none" stroke="rgba(255,255,255,.22)"/>
+      <text id="dGlyph" x="200" y="232" text-anchor="middle" font-family="Baloo 2, sans-serif" font-weight="800" font-size="92" fill="rgba(255,255,255,.5)">IP</text>
+    </svg>
+    <div class="d-inner">
+      <p class="d-code" id="dCode">PORTFOLIO_CO_01</p>
+      <h1 class="d-name" id="dName">Pudgy Penguins</h1>
+      <h2 class="d-h" data-scramble>////// Summary</h2>
+      <p class="d-summary" id="dSummary1"></p>
+      <p class="d-summary" id="dSummary2"></p>
+      <div class="d-stats" id="dStats"></div>
+      <h2 class="d-h" data-scramble>/// Discover</h2>
+      <ul class="d-links" id="dDiscover"></ul>
+      <h2 class="d-h" data-scramble>/// Visit</h2>
+      <a class="d-visit" id="dVisit" href="#" target="_blank" rel="noopener"><span id="dVisitLabel"></span><span aria-hidden="true">↗</span></a>
+      <button class="d-next" id="dNext">
+        <span><span id="dNextName">OverpassIP</span><small id="dNextCode">NEXT — PORTFOLIO_CO_02</small></span>
+        <span aria-hidden="true">→</span>
+      </button>
+      <p class="d-foot">© 2026 IGLOO INC — ALL RIGHTS RESERVED<br>SCROLL INSIDE THE ICE · ESC TO RETURN</p>
+    </div>
+  </section>
+
+  <div id="scrim" hidden></div>
+
+  <!-- Screen 12 · manifesto -->
+  <section id="manifesto" hidden role="dialog" aria-modal="true" aria-labelledby="manifestoTitle">
+    <button id="manifestoClose" class="framed m-close">CLOSE<span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span></button>
+    <div class="m-inner">
+      <h2 id="manifestoTitle">////// Manifesto</h2>
+      <p class="lead">Introducing Igloo Inc — the parent company to Pudgy Penguins and OverpassIP.</p>
+      <p>Our mission is to create the largest onchain community, driving the consumer crypto revolution.</p>
+      <p>Igloo was formed to create an end-to-end ecosystem for new people to come into crypto, non-dilutively — by pushing the boundaries of the onchain experience, not by chasing the fluctuation of crypto assets.</p>
+      <p>We are building the next generation of consumer brands at the intersection of community, AI and crypto — starting with a penguin the world already loves, and the licensing layer that lets its collectors own a piece of what it becomes.</p>
+      <div class="m-meta">
+        <div><span>COMPANY</span><span>IGLOO INC</span></div>
+        <div><span>PORTFOLIO</span><span>PUDGY PENGUINS · OVERPASSIP</span></div>
+        <div><span>HEADQUARTERS</span><span>MIAMI, FLORIDA</span></div>
+        <div><span>ESTABLISHED</span><span>2024</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- screen index drawer (recreation aid: jump to any screen) -->
+  <aside id="indexDrawer" hidden role="dialog" aria-modal="true" aria-labelledby="indexTitle">
+    <div class="i-head">
+      <div>
+        <h2 id="indexTitle">SCREENS</h2>
+        <p>Every UX screen of igloo.inc, rebuilt. Jump anywhere — the journey, both portfolio pages, all three social shapes, and the states in between.</p>
+      </div>
+      <button id="indexClose" class="mono-btn" aria-label="Close screen index">×</button>
+    </div>
+    <ol id="screenList"></ol>
+    <div class="i-toggles">
+      <button id="tglSound"><span>SOUND (GLOBAL STATE)</span><span id="tglSoundVal">OFF</span></button>
+      <button id="tglDevice"><span>DEVICE PREVIEW</span><span id="tglDeviceVal">DESKTOP</span></button>
+      <button id="tglReplay"><span>REPLAY LOADING + INTRO</span><span>↺</span></button>
+    </div>
+  </aside>
+
+</div>
+<noscript><style>#loader{display:none}.chrome,#sectionDots{opacity:1;transform:none}</style>
+<p style="position:absolute;inset:auto 16px 16px;font-size:12px">Igloo Inc — parent company to Pudgy Penguins and OverpassIP. Enable JavaScript for the full interactive ice journey.</p></noscript>
+<script src="app.js"></script>
+</body>
+</html>
