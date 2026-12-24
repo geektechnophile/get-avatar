@@ -43,7 +43,7 @@ export class GenieRig {
     // ---- layers 2 and 3: blendshapes, already mixed by the engine
     this.faceMesh.morphTargetInfluences!.splice(0, 52, ...f.face); face.gaze.value.set(f.gaze[0], f.gaze[1]); face.pupil.value = f.pupil; face.blush.value = f.blush; face.open.value = this.gap(f.face); face.lid.value = Math.max(f.face[LID]!, f.face[LID + 1]!) + .3 * f.face[SQUINT]!; face.teeth.value = 1 - Math.min(1, f.face[OPENERS[3]!]! * 1.5); face.glow.value = 1.12 + f.voice * .3;      // the mascot eyes are luminous at rest; the voice lifts them further
     // ---- shared smoke controls
-    A.setFromMatrixPosition(this.bones.get('Chest')!.matrixWorld); B.copy(A).sub(this.last).divideScalar(Math.max(dt, .004)); this.last.copy(A); this.speed.lerp(B, 1 - Math.exp(-dt / .18)); smoke.push.value.copy(this.speed).multiplyScalar(-.09).clampLength(0, .16); smoke.energy.value = f.energy; smoke.voice.value = f.voice; smoke.tint.value.setRGB(...f.tint); smoke.motion.value = motion; smoke.clock.value += dt * (.4 + .6 * motion) * (.6 + .4 * f.energy);
+    A.setFromMatrixPosition(this.bones.get('Chest')!.matrixWorld); B.copy(A).sub(this.last).divideScalar(Math.max(dt, .004)); this.last.copy(A); this.speed.lerp(B, 1 - Math.exp(-dt / .18)); smoke.push.value.copy(this.speed).multiplyScalar(-.09).clampLength(0, .16); smoke.energy.value = f.energy; smoke.voice.value = f.voice; smoke.tint.value.setRGB(...f.tint); smoke.motion.value = motion; smoke.clock.value += dt * (.4 + .6 * motion) * (.35 + .65 * f.energy);      // curl-noise speed follows energy (smoke_energy), 1x at rest
   }
   private gap(w: Float32Array) { let m = 0; for (const i of OPENERS) m = Math.max(m, w[i]!); return m * (1 - .9 * Math.min(1, w[ROLL]! * 2.2)); }
   dispose() { this.mixer.stopAllAction(); }

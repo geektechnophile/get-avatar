@@ -7,11 +7,12 @@ Everything the figure is drawn from, and where the spec lands in code.
 | File | What it is | Used by |
 |---|---|---|
 | `assets/source/fit_me_mascot.png` (1664×2496) | The featureless fog body: shoulders, arms, curling tail, **no face**. The clean body master. | Reference for the body volume; the shipped pipeline derives the same body from the faced master below and holes out the face area for the face mesh (`build_volume.py`), so the body pixels are equivalent. |
+| `assets/source/master_albedo.png` (1664×2496, uploaded as *Master Albedo.png*) | The same featureless body as a colour albedo (mean Δ≈2/255 from `fit_me_mascot.png`, same framing). | **The body/arm painting source**: `build_textures.py` (step 1) and `build_volume.py` (step 2) now read it; the faced master below is only for the face texture and poster. Re-bake with `npm run assets` to bake it into the shipped KTX2. |
 | `assets/source/genie_face_master.png` (1024×1536, = repo-root `assets/Whimsical Blue Smoke Genie.png`) | The same body **with the mascot face**: tall cyan oval eyes, arched brows, wide open smile. | `tools/assets/face_mesh.py` traces the eye/mouth/brow outlines from it; `build_volume.py` paints the body/arms from it; `build_poster.py` makes the loading picture. |
 | `assets/source/turnaround.png` (1493×640) | Six-angle turnaround (0°, 45°, 90°, 135°, 180°, 270°) — spec block 06 below. | `build_volume.py` side paintings, so the figure reads from every side. |
 | `assets/source/view_back.png` | Back view painting. | `build_volume.py` back painting. |
-| `assets/source/depth.png` (= repo-root `assets/Depth Map.png`) | Depth/relief map. | `build_volume.py` relief and arm placement in depth. |
-| `assets/source/curl.png` (= repo-root `assets/Tileable Curl.png`) | Tileable curl-noise field. | `build_textures.py` → `curl.ktx2`, sampled by every smoke shader (`src/gl/smoke.ts`). |
+| `assets/source/depth.png` (= repo-root `assets/Depth Map.png`, byte-identical to the uploaded *Depth Map.png*) | Depth/relief map. | `build_volume.py` relief and arm placement in depth. |
+| `assets/source/curl.png` (= repo-root `assets/Tileable Curl.png`, byte-identical to the uploaded *Tileable Curl.png*) | Tileable curl-noise field. | `build_textures.py` → `curl.ktx2`, sampled by every smoke shader (`src/gl/smoke.ts`). |
 
 Rebuild the shipped model/textures from these with `npm run assets` (needs Python
 NumPy/SciPy/OpenCV/scikit-image/xatlas and the KTX-Software `ktx` tool). The runtime

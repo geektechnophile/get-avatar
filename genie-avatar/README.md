@@ -10,7 +10,7 @@ A talking smoke genie, built from the master images in `assets/source/` — `fit
 Node 20.9 or newer. WebGPU and the microphone need https or localhost. `?gpu=webgl2` forces WebGL 2.
 
 ## Connect your backend
-Edit `public/config.json`. Messages are described in `docs/BACKEND_CONTRACT.md`.
+Edit `public/config.json`. Messages are described in `docs/BACKEND_CONTRACT.md` — including the single-message `agent_turn` form (text + emotion + gesture + `smoke_energy` + audio + word timestamps) that `WebSocketBackend` translates for LangGraph/FastAPI-style agents. Frame rate and wisp count are shown live in Settings → Picture.
 
 ## Where things are
 | Folder | Holds |
