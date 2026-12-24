@@ -1,12 +1,10 @@
 import { both, compile, type Shape } from './arkit';
-import { MASCOT_SMILE } from './mascotFace';
 import type { Emotion, Gesture, Posture } from './protocol';
 export interface Mood { label: string; face: [number, number][]; /** pitch, yaw, roll of the head in degrees */ head: [number, number, number]; energy: number; tint: [number, number, number]; pupil: number; blush: number }
 const m = (label: string, face: Shape, head: Mood['head'], energy: number, tint: Mood['tint'], pupil = 1, blush = 0): Mood => ({ label, face: compile(face), head, energy, tint, pupil, blush });
 /** Full-strength moods; intensity scales them. Tints multiply the painted smoke, so the artwork stays recognisable. */
 export const MOODS: Record<Emotion, Mood> = {
-  // Resting face is the mascot's own (core/mascotFace): wide slightly-open smile, arched brows, wide-open eyes.
-  neutral: m('Calm', { ...both('mouthSmile', MASCOT_SMILE.mouthSmile), jawOpen: MASCOT_SMILE.jawOpen, browInnerUp: .18, ...both('browOuterUp', .3), ...both('eyeWide', .12) }, [0, 0, 0], 1, [1, 1, 1], 1.05, .15),
+  neutral: m('Calm', { ...both('mouthSmile', .16) }, [0, 0, 0], 1, [1, 1, 1], 1, .25),
   happy: m('Happy', { ...both('mouthSmile', .8), ...both('cheekSquint', .62), ...both('eyeSquint', .15), browInnerUp: .2, ...both('browOuterUp', .3) }, [-3, 0, 4], 1.2, [1.03, 1.08, 1.03], 1.05, 1),
   excited: m('Excited', { ...both('eyeWide', .8), ...both('browOuterUp', .8), browInnerUp: .6, ...both('mouthSmile', .95), jawOpen: .32 }, [-5, 0, 2], 1.7, [1.0, 1.14, 1.12], 1.15, .9),
   laughing: m('Laughing', { ...both('mouthSmile', 1), ...both('cheekSquint', 1), ...both('eyeBlink', .84), jawOpen: .5, browInnerUp: .4, ...both('browOuterUp', .4) }, [-8, 0, 6], 1.8, [1.08, 1.08, 1.02], 1, 1),

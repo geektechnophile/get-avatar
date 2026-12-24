@@ -5,7 +5,6 @@ import { EventGate } from '../src/core/eventGate';
 import { checkEvent, EMOTIONS, GESTURES, POSTURES, type Conversation, type SpeechSegment } from '../src/core/protocol';
 import { readSettings } from '../src/core/settings';
 import { StateMachine } from '../src/core/stateMachine';
-import { MASCOT_SMILE } from '../src/core/mascotFace';
 import { findReply, PROMPTS } from '../src/backend/hardcoded/HardcodedBackend';
 import repliesJson from '../src/backend/hardcoded/replies.json';
 import speechJson from '../src/backend/hardcoded/speech.json';
@@ -29,7 +28,7 @@ describe('layers', () => {
 describe('lip sync', () => {
   it('nearly shuts the mouth on every p, b and m, also when the sound disagrees', () => { const wrong = new Float32Array(15); wrong[0] = .8; for (const heard of [null, wrong]) { let n = 0, bad = 0; for (const id of Object.keys(clips)) { const shut = clips[id]!.visemes.filter(v => v[0] === 'MBP'), low = shut.map(() => 1); run(new GenieEngine(1), clips[id]!.duration, (o, t) => shut.forEach((v, k) => { if (t > v[1] - .03 && t < v[2] + .05) low[k] = Math.min(low[k]!, o.face[at('jawOpen')]!); }), spoken(id, heard)); n += low.length; bad += low.filter(x => x > .12).length; } expect(n).toBeGreaterThan(100); expect(bad, `${bad} of ${n}`).toBe(0); } });
   it('uses sound first, then timings, then the text', () => { const src = (h: Float32Array | null, v: boolean) => { const s = seg('joke-1'); if (!v) s.visemes = []; return new GenieEngine(1).update(F, { ...IDLE, speech: { seg: s, time: .3, level: .2, heard: h } }).source; }; expect([src(new Float32Array(15), true), src(null, true), src(null, false)]).toEqual(['sound', 'timings', 'text']); });
-  it('is back at the mascot rest smile within 200 ms after the last word', () => { const d = clips['joke-1']!.duration, o = run(new GenieEngine(1), d + .2, undefined, spoken('joke-1')); expect(o.mouth).toBeLessThan(MASCOT_SMILE.jawOpen + .08); });
+  it('is at rest within 200 ms after the last word', () => { const d = clips['joke-1']!.duration, o = run(new GenieEngine(1), d + .2, undefined, spoken('joke-1')); expect(o.mouth).toBeLessThan(.05); });
 });
 describe('contract and data', () => {
   const env = { v: 1, sessionId: 's', seq: 1, ts: 0 };

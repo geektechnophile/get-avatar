@@ -1,5 +1,4 @@
-"""Step 1. From the master albedo (assets/source/master_albedo.png, the clean featureless body) to lossless, power-of-two working textures (assets/work/*.png).
-The faced master (genie_face_master.png) is only for the face texture (face_mesh.py) and the poster.
+"""Step 1. From the master image (genie_face_master.png) to lossless, power-of-two working textures (assets/work/*.png).
 mascot_body   2048  sRGB    head, body and tail with both arms lifted away, straight alpha
 mascot_arms   1024  sRGB    the two arms
 curl          1024  linear  R: fog density, GB: its slope, A: large soft billows (from the supplied tileable curl map)
@@ -7,7 +6,7 @@ noise         256   linear  four tiling noise fields that drive drift and erosio
 puff          512   linear  four soft smoke sprites for the particles"""
 from common import *
 from scipy import ndimage, stats
-I=cv2.resize(cv2.imread(SRC+'master_albedo.png')[...,:3],(1664,2496),interpolation=cv2.INTER_CUBIC).astype('f4'); h,w=I.shape[:2]
+I=cv2.resize(cv2.imread(SRC+'genie_face_master.png')[...,:3],(1664,2496),interpolation=cv2.INTER_CUBIC).astype('f4'); h,w=I.shape[:2]
 M=I.max(-1)/255; n,l,st,_=cv2.connectedComponentsWithStats((M>.05).astype('u1')); big=1+np.argmax(st[1:,4])
 # keep the figure and the loose wisps around it, drop the generator's star in the corner
 keep=np.isin(l,[k for k in range(1,n) if k==big or st[k,0]+st[k,2]<1500 or st[k,1]<2250]).astype('f4'); near=ndimage.distance_transform_edt(l!=big); keep=np.maximum(keep,(near<26)); I*=cv2.GaussianBlur(keep,(0,0),3)[...,None]

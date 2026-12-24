@@ -9,7 +9,7 @@ from skimage.measure import marching_cubes
 import xatlas
 rng=np.random.default_rng(3); X,Y=np.meshgrid(np.arange(W),np.arange(H))
 rs=lambda a,i=cv2.INTER_AREA: cv2.resize(a.astype('f4'),(W,H),interpolation=i)
-bodyT=cv2.imread(WORK+'mascot_body.png',-1).astype('f4'); front=cv2.imread(SRC+'master_albedo.png').astype('f4')      # clean featureless albedo: body/arm paintings + luminance relief (the face itself comes from genie_face_master.png via face_mesh.py, and this area is holed below); depth=rs(cv2.imread(SRC+'depth.png',0)); depth[1450:1540,930:1020]=0
+bodyT=cv2.imread(WORK+'mascot_body.png',-1).astype('f4'); front=cv2.imread(SRC+'genie_face_master.png').astype('f4'); depth=rs(cv2.imread(SRC+'depth.png',0)); depth[1450:1540,930:1020]=0
 A=np.clip((rs(front.max(2))/255-.012)/.74,0,1)**.92; Ab=rs(bodyT[...,3])/255
 near=lambda pts: np.array(pts,float)
 curve=lambda y,k: np.interp(y,[a for a,_ in k],[b for _,b in k])

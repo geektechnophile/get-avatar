@@ -1,7 +1,7 @@
 import { ARKIT, at } from './arkit';
 import { clamp, damp, ease, rng } from './math';
 import { GESTURE, HOVER, MOODS, type Clip } from './presets';
-import { SMOKE_ENERGY_MAX, type Conversation, type Emotion, type Gesture, type Posture, type SpeechSegment } from './protocol';
+import type { Conversation, Emotion, Gesture, Posture, SpeechSegment } from './protocol';
 import { gestureAllowed } from './stateMachine';
 import { trackFromText } from './textVisemes';
 import { addVisemes, closure, sampleTrack, trackFrom, type Track } from './visemes';
@@ -26,12 +26,10 @@ export class GenieEngine {
   conversation: Conversation = 'idle'; preview: Conversation | null = null; target: Posture = 'standing'; motion = 1; emotionScale = 1;
   onPosture: (p: Posture) => void = () => {}; onReject: (why: string) => void = () => {};
   private mood: Emotion = 'neutral'; private level = 0; private mid = new Float32Array(52); private vis = new Float32Array(15); private smooth = new Float32Array(15); private track: Track = []; private forSeg: SpeechSegment | null = null; private measured = false;
-  private rand: () => number; private t = 0; private nextBlink = 1.5; private blink = -1; private double = false; private nextLook = .8; private jit: [number, number] = [0, 0]; private eye: [number, number] = [0, 0]; private headNow: [number, number, number] = [0, 0, 0]; private spinT = -1; private bowT = 0; private bow = 9; private seal = 0; private talk = 0; private smokeBoost = 1; private smokeTarget = 1;
+  private rand: () => number; private t = 0; private nextBlink = 1.5; private blink = -1; private double = false; private nextLook = .8; private jit: [number, number] = [0, 0]; private eye: [number, number] = [0, 0]; private headNow: [number, number, number] = [0, 0, 0]; private spinT = -1; private bowT = 0; private bow = 9; private seal = 0; private talk = 0;
   private out: Frame = { face: new Float32Array(52), clip: 'IdleHover', shot: { id: 0, clip: null }, head: [0, 0, 0], gaze: [0, 0], at: [0, 0, 0], lean: 0, spin: 0, energy: 1, tint: [1, 1, 1], pupil: 1, blush: .25, voice: 0, sleep: 0, mouth: 0, source: 'none' };
   constructor(seed = 1) { this.rand = rng(seed); }
   setEmotion(e: Emotion, intensity: number) { this.mood = e; this.level = clamp(intensity, 0, 1); if (e === 'surprised' || e === 'excited') this.nextBlink = Math.min(this.nextBlink, this.t + .1); }
-  /** Backend/agent smoke energy (1 = normal): scales the smoke's energy in the Frame, so curl speed, shell reach and bloom lift together. Decays back to 1 once speech stops (see update). */
-  setSmokeEnergy(v: number) { if (Number.isFinite(v)) this.smokeTarget = clamp(v, .2, SMOKE_ENERGY_MAX); }
   setPosture(p: Posture) { if (p === this.target && p !== 'turning') return; this.target = p; if (p === 'turning') this.spinT = 0; if (p === 'bending') { this.bowT = 0; this.shot('Bow'); } this.onPosture(p); }
   play(g: Gesture): boolean { if (!gestureAllowed(this.target)) { this.onReject(`gesture ${g} while ${this.target}`); return false; } this.shot(GESTURE[g]); return true; }
   relax() { this.shot(null); }
@@ -71,9 +69,7 @@ export class GenieEngine {
     // ---- head follows the eyes, later and less
     const sway = this.motion, w = neutral ? 0 : scale * this.motion, H = [(-gy * 9 + mood.head[0] * w + o.voice * 2.2 * Math.sin(t * 5.1)) * Math.PI / 180, (gx * 15 + mood.head[1] * w) * Math.PI / 180, (mood.head[2] * w - gx * 2.5) * Math.PI / 180]; for (let k = 0; k < 3; k++) { this.headNow[k] = damp(this.headNow[k]!, H[k]! * (k === 2 ? sway : .4 + .6 * sway) * (1 - o.sleep), .22, dt); o.head[k] = this.headNow[k]!; }
     if (o.sleep > .01) o.head[0] += .2 * o.sleep;
-    if (s?.seg.smokeEnergy != null) this.setSmokeEnergy(s.seg.smokeEnergy); else if (!s) this.smokeTarget = damp(this.smokeTarget, 1, .35, dt);
-    this.smokeBoost = damp(this.smokeBoost, this.smokeTarget, .25, dt);
-    o.energy = damp(o.energy, asleep ? .35 : ((neutral ? 1 : 1 + (mood.energy - 1) * scale) + (i.userLevel ?? 0) * .7) * this.smokeBoost, .4, dt); for (let k = 0; k < 3; k++) o.tint[k] = damp(o.tint[k]!, (neutral ? 1 : 1 + (mood.tint[k]! - 1) * scale) * (asleep ? .72 : 1), .5, dt);
+    o.energy = damp(o.energy, asleep ? .35 : (neutral ? 1 : 1 + (mood.energy - 1) * scale) + (i.userLevel ?? 0) * .7, .4, dt); for (let k = 0; k < 3; k++) o.tint[k] = damp(o.tint[k]!, (neutral ? 1 : 1 + (mood.tint[k]! - 1) * scale) * (asleep ? .72 : 1), .5, dt);
     o.pupil = damp(o.pupil, neutral ? 1 : 1 + (mood.pupil - 1) * scale, .2, dt); o.blush = damp(o.blush, neutral ? base.blush : mood.blush * scale, .4, dt); for (let k = 0; k < 52; k++) f[k] = clamp(f[k]!); return o;
   }
 }

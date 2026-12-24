@@ -6,7 +6,6 @@ import { AdditiveBlending, DoubleSide, MeshBasicNodeMaterial, PlaneGeometry, Ski
 import { float, mix, screenUV, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { AvatarController } from '../core/controller';
 import { MOTION } from '../core/settings';
-import { clampZoom, isHomeView, turntableStep } from '../core/view360';
 import { live } from '../state/live';
 import { useUI } from '../state/ui';
 import { loadMaps, MODEL } from './assets';
@@ -56,18 +55,15 @@ export function Air() {
 const T = new Vector3();
 /** The camera only reads what GSAP wrote; it adds a small lean-in while listening and follows the frame shape. */
 export function Rail({ ctl }: { ctl: AvatarController }) {
-  const camera = useThree(s => s.camera) as unknown as PerspectiveCamera, now = useMemo(() => ({ az: 0, el: 1, dist: 5, y: 0, side: 0, near: 0, up: 0, turn: 0, zoom: 1 }), []);
+  const camera = useThree(s => s.camera) as unknown as PerspectiveCamera, now = useMemo(() => ({ az: 0, el: 1, dist: 5, y: 0, side: 0, near: 0, up: 0, turn: 0 }), []);
   useFrame(({ size }, dt) => {
     const s = live.scroll, v = ctl.getView(), k = v.settings.cameraMoves ? 1 - Math.exp(-dt / .16) : 1, tall = size.width / size.height < .9, near = v.conversation === 'listening' ? .1 : v.conversation === 'thinking' ? .04 : 0; now.near += (near * (v.settings.cameraMoves ? 1 : 0) - now.near) * (1 - Math.exp(-dt / .6));
     const fit = tall ? Math.max(1.12, .74 / (size.width / size.height)) : 1; now.az += (s.az - now.az) * k; now.el += (s.el - now.el) * k; now.dist += (s.dist * fit - now.dist) * k; now.y += (s.y - now.y) * k; now.side += ((tall ? 0 : s.side) - now.side) * k; now.up += ((tall ? .30 : 0.05) - now.up) * k;
-    const o = live.orbit; o.zoom = clampZoom(o.zoom); now.zoom += (o.zoom - now.zoom) * (1 - Math.exp(-dt / .18)); const d = now.dist * (1 - now.near) * now.zoom, a = (now.az + o.yaw) * Math.PI / 180, e = Math.max(-35, Math.min(50, now.el + o.pitch)) * Math.PI / 180;
+    const d = now.dist * (1 - now.near), o = live.orbit, a = (now.az + o.yaw) * Math.PI / 180, e = Math.max(-35, Math.min(50, now.el + o.pitch)) * Math.PI / 180;
     // dragging spins the camera and lets it coast; a chosen side is approached smoothly
     if (o.goal !== null) { const w = 1 - Math.exp(-dt / .28); o.yaw += (o.goal - o.yaw) * w; o.pitch += (0 - o.pitch) * w; if (Math.abs(o.goal - o.yaw) < .05) { o.yaw = o.goal; o.goal = null; } } else if (!o.held) { o.yaw += o.speed * dt; o.speed *= Math.exp(-dt / .45); }
-    o.yaw = turntableStep(o.yaw, dt, MOTION[v.settings.motion], o.held, o.goal);      // the constructor's cinematic 360° turntable; a drag or a glide pauses it
-    // Spoken to, the genie turns round to face you — but only from near the front. Circling to the
-    // side or the back (the 360° constructor, or the scroll chapter that goes behind it) is a deliberate
-    // inspection, and spinning the figure round to face the lens would defeat it.
-    const talk = v.conversation !== 'idle' && isHomeView(now.az + o.yaw) ? a - Math.PI * 2 * Math.round(a / Math.PI / 2) : 0; now.turn += (talk * .92 - now.turn) * (1 - Math.exp(-dt / .5));
+    // spoken to, the genie turns round to face you
+    const talk = v.conversation !== 'idle' ? a - Math.PI * 2 * Math.round(a / Math.PI / 2) : 0; now.turn += (talk * .92 - now.turn) * (1 - Math.exp(-dt / .5));
     T.set(0, now.y, 0); camera.position.set(Math.sin(a) * Math.cos(e) * d, now.y + Math.sin(e) * d, Math.cos(a) * Math.cos(e) * d); camera.lookAt(T); camera.setViewOffset(size.width, size.height, -now.side * size.width * .25, now.up * size.height * .5, size.width, size.height); camera.updateMatrixWorld(); live.turn = now.turn; side.value = a * .16;
     T.set(0, .15, 0).project(camera); glow.at.value.set(T.x * .5 + .5, .5 - T.y * .5);
   }, -1);
