@@ -2,7 +2,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei/core/Gltf';
 import { use, useEffect, useMemo, useState } from 'react';
-import { AdditiveBlending, DoubleSide, MeshBasicNodeMaterial, PlaneGeometry, SkinnedMesh, Vector3, type Mesh, type PerspectiveCamera, type Scene as Scene3, type WebGPURenderer } from 'three/webgpu';
+import { AdditiveBlending, ConeGeometry, DoubleSide, Mesh, MeshBasicNodeMaterial, PlaneGeometry, SkinnedMesh, Vector3, type PerspectiveCamera, type Scene as Scene3, type WebGPURenderer } from 'three/webgpu';
 import { float, mix, screenUV, sin, smoothstep, texture, uniform, uv, vec2, vec3 } from 'three/tsl';
 import type { AvatarController } from '../core/controller';
 import { MOTION } from '../core/settings';
@@ -30,6 +30,12 @@ export function Genie({ ctl }: { ctl: AvatarController }) {
   useEffect(() => () => rig.dispose(), [rig]);
   useEffect(() => { const b = BUDGET[tier], fog: SkinnedMesh[] = []; for (let k = 1; k <= b.shells; k++) { const m = shellMaterial(maps, k, b.shells); for (const s of skins) { const w = new SkinnedMesh(s.geometry, m); w.name = `${s.name}Fog${k}`; w.bind(s.skeleton, s.bindMatrix); w.frustumCulled = false; w.renderOrder = 1 + k; s.parent!.add(w); fog.push(w); } }
     const p = new Puffs(skins, b.particles, maps); setPuffs(p); live.particles = b.particles; return () => { p.dispose(); for (const w of fog) { w.removeFromParent(); (w.material as MeshBasicNodeMaterial).dispose(); } }; }, [tier, skins, maps]);
+  useEffect(() => { /* pointy ice ears: crystal shards parented to the Head bone, so they follow every head turn */
+    const head = rig.bone('Head'), mat = new MeshBasicNodeMaterial({ transparent: true, opacity: .94 });
+    mat.colorNode = mix(vec3(.45, .62, .74), vec3(.85, .94, .97), smoothstep(.7, 0, uv().y));
+    const ears = [-1, 1].map(s => { const e = new Mesh(new ConeGeometry(.030, .17, 6), mat); e.position.set(s * .125, .135, -.005); e.rotation.z = s * -1.15; e.name = 'EarShard'; e.frustumCulled = false; e.renderOrder = 2; head.add(e); return e; });
+    return () => { for (const e of ears) { e.removeFromParent(); e.geometry.dispose(); } mat.dispose(); };
+  }, [rig]);
   useEffect(() => { smoke.appear.value = 0; useUI.getState().set({ stage: 'ready' }); }, [root]);
   // The bird's-eye order of a frame: engine decides, rig applies, compute moves the puffs, then everything is drawn once.
   useFrame((_, dt) => {
@@ -42,13 +48,14 @@ export function Genie({ ctl }: { ctl: AvatarController }) {
   return <primitive object={root} />;
 }
 
-/** Matte-black Igloo air with slow steam fog, a warm-white halo behind the figure and a steam pool under the tail. */
+/** Igloo exterior air: pale fog sky, layered snow-mountain ridges in haze, a frost halo behind the figure, textured snow terrain under the tail. */
 export function Air() {
   const gl = useThree(s => s.gl) as unknown as WebGPURenderer, scene = useThree(s => s.scene) as unknown as Scene3, maps = use(loadMaps(gl));
-  const pool = useMemo(() => { const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }), c = uv().sub(.5).mul(2), r = c.length(), n = texture(maps.noise, c.mul(.35).add(vec2(smoke.clock.mul(.012), 0))).r; m.colorNode = mix(vec3(.045, .052, .052), vec3(.40, .43, .43), smoothstep(.7, 0, r)).add(vec3(.95, .97, .96).mul(n.pow(9)).mul(.5)).mul(smoke.tint); /* steam pool under the Steam Genie: pale vapor ground with droplet sparkles on the matte-black void */ m.opacityNode = smoothstep(1, 0, r).pow(1.8).mul(n.mul(.75).add(.4)).mul(sin(r.mul(26).sub(smoke.clock.mul(1.4))).mul(.10).add(.9)).mul(.55).mul(smoke.appear); return { g: new PlaneGeometry(9.5, 9.5), m }; }, [maps]);
+  const pool = useMemo(() => { const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }), c = uv().sub(.5).mul(2), r = c.length(), n = texture(maps.noise, c.mul(.35).add(vec2(smoke.clock.mul(.012), 0))).r; m.colorNode = mix(vec3(.20, .24, .27), vec3(.48, .53, .56), smoothstep(.7, 0, r)).add(vec3(.95, .98, 1).mul(n.pow(9)).mul(.5)).mul(smoke.tint); /* snow terrain under the Ice Genie: textured pale snow ground with frost sparkles */ m.opacityNode = smoothstep(1, 0, r).pow(1.5).mul(n.mul(.8).add(.45)).mul(sin(r.mul(26).sub(smoke.clock.mul(1.4))).mul(.10).add(.9)).mul(.72).mul(smoke.appear); return { g: new PlaneGeometry(9.5, 9.5), m }; }, [maps]);
   useEffect(() => {
     const at = glow.at as never as ReturnType<typeof uniform<'vec2', never>>, d = screenUV.sub(at as never).mul(vec2(1.25, .9)) as never as ReturnType<typeof vec2>, near = smoothstep(.62, 0, d.length()), fog = texture(maps.noise, screenUV.mul(vec2(.9, .5)).add(vec2(side.add(smoke.clock.mul(.004)), smoke.clock.mul(.006)))), haze = fog.b.mul(.65).add(fog.a.mul(.35));
-    const night = mix(vec3(.003, .004, .004), vec3(.011, .014, .015), smoothstep(1.1, 0, screenUV.y)); (scene as unknown as { backgroundNode: unknown }).backgroundNode = night.add(vec3(.085, .092, .092).mul(near.pow(1.9)).mul(haze.mul(.95).add(.35)).mul(smoke.tint).mul(float(glow.force as never))).add(vec3(.028, .032, .032).mul(haze.pow(3)).mul(.7));      /* matte-black void, frost halo behind the figure */ return () => { (scene as unknown as { backgroundNode: unknown }).backgroundNode = null; };
+    const sky = mix(vec3(.50, .55, .59), vec3(.76, .80, .82), smoothstep(.95, 0, screenUV.y)), nFar = texture(maps.noise, vec2(screenUV.x.mul(1.3).add(side.mul(.3)), .05)).r, nMid = texture(maps.noise, vec2(screenUV.x.mul(2.1).add(side.mul(.6)), .37)).g, hFar = float(.34).add(nFar.sub(.5).mul(.15)), hMid = float(.55).add(nMid.sub(.5).mul(.22)), farMtn = smoothstep(hFar.sub(.015), hFar.add(.015), screenUV.y), midMtn = smoothstep(hMid.sub(.015), hMid.add(.015), screenUV.y);
+    const night = mix(mix(sky, vec3(.60, .65, .69), farMtn.mul(.85)), vec3(.40, .46, .51), midMtn.mul(.88)); (scene as unknown as { backgroundNode: unknown }).backgroundNode = night.add(vec3(.16, .19, .20).mul(near.pow(1.9)).mul(haze.mul(.8).add(.3)).mul(smoke.tint).mul(float(glow.force as never))).add(vec3(.10, .12, .13).mul(haze.pow(3)).mul(.55));      /* igloo exterior: fog sky, two hazy mountain ridges, halo behind the figure */ return () => { (scene as unknown as { backgroundNode: unknown }).backgroundNode = null; };
   }, [scene, maps]);
   return <mesh geometry={pool.g} material={pool.m} rotation={[-Math.PI / 2, 0, 0]} position={[-.1, -1.5, -.3]} renderOrder={-1} />;
 }

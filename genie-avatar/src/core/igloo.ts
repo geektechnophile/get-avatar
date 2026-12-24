@@ -1,5 +1,5 @@
 /**
- * Igloo tonality + ice-face canon — token source for the Steam Genie rebuild.
+ * Igloo tonality + ice-face canon — token source for the Ice-elemental Genie rebuild.
  * Reverse-engineered from https://www.igloo.inc/ (docs/IGLOO_REVERSE_ENGINEERING.md):
  * matte-black void, frost-white ice light, slate shadows, aurora colour only
  * at the edges. The Genie from the 3D master sheet (assets/source/
@@ -31,42 +31,44 @@ export const IGLOO = {
 } as const;
 
 /**
- * The Steam Genie's "skin": water-steam fog graded in Igloo's register —
- * bright warm-white vapor at the lit core, pale mist mid-tones, cool
- * grey-blue shadow in the folds. Changed from glacier ice at the user's
- * request (whole body to water steam fog); the face's crystal elements
- * now condense inside the steam (see STEAM_EYE).
+ * The Ice-Elemental Genie's "skin": glacier ice fog graded in Igloo's
+ * register — frost core over slate shadow with a desaturated glacier
+ * body (the user asked for no warm tones: nothing rosy, no gold).
+ * The Genie is burly and shirtless (bare crystal torso, pointy ice ears
+ * on the Head bone), clean-jawed — no beard — bare-wristed — no gold
+ * cuffs — with legs that dissolve into a misty tail. Crystal elements
+ * are the being itself now, not just face details.
  */
-export const STEAM_SKIN = {
-  /** Lit steam core (brow, nose ridge, chin, lip rim). */
-  core: '#f7f8f6',
-  /** Pale mist body of the vapor. */
-  mist: '#c3d2d6',
-  /** Cool grey shadow in the folds and cavities. */
-  shadow: '#7e939c',
-  /** Darkest vapor depth (open mouth, eye backing). */
-  abyss: '#33454e',
-  /** Condensed shard tooth: pale droplet-ice, white at the tip. */
-  shard: '#e6eeee',
+export const ICE_SKIN = {
+  /** Lit frost core (brow, nose ridge, chin, lip rim). */
+  core: '#eef7f7',
+  /** Translucent glacier body of the ice fog. */
+  mist: '#a8c8d4',
+  /** Slate glacier shadow in the folds and cavities. */
+  shadow: '#4d6d84',
+  /** Darkest cavity blue (open mouth, eye backing). */
+  abyss: '#1d3a4e',
+  /** Shard tooth: pale translucent ice, white at the tip. */
+  shard: '#dceef2',
   shardTip: '#ffffff',
 } as const;
 
-/** Steam eye colours: deep vapor backing, mist facets, glowing white core. */
-export const STEAM_EYE = {
-  backing: '#3a5a6a',
-  facetLo: '#7fa3b2',
-  facetHi: '#d9ecec',
-  core: '#ffffff',
-  rim: '#f2f7f6',
+/** Crystal eye colours: abyss backing, glacier facets, glowing frost core. */
+export const ICE_EYE = {
+  backing: '#274b63',
+  facetLo: '#5f8aa5',
+  facetHi: '#bfe0ea',
+  core: '#eafcff',
+  rim: '#f4fbfb',
 } as const;
 
 /**
- * Steam-face canon: the master sheet's traced openings (46px wide eyes in
+ * Ice-face canon: the master sheet's traced openings (46px wide eyes in
  * sheet pixels) filled with a shard cluster — faceted ring shards around a
  * glowing core that drifts with the gaze (master spec block 17, luminous
  * gaze pulse). Numbers are consumed by src/gl/face.ts via core/mascotFace.ts.
  */
-export const STEAM_FACE = {
+export const ICE_FACE = {
   /** Radial shards around each eye core. */
   eyeShards: 9,
   /** Facet bands from core to rim. */

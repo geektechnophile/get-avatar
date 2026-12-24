@@ -1,5 +1,5 @@
 /* ============================================================
-   Steam Genie — UI generated from scratch after igloo.inc
+   Ice-Elemental Genie — UI generated from scratch after igloo.inc
    (reverse-engineered; see docs/IGLOO_REVERSE_ENGINEERING.md)
 
    Igloo page anatomy, replicated:
@@ -70,15 +70,11 @@ html.turning { cursor: grabbing; user-select: none; }
 .stage { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .stage canvas { display: block; transition: opacity .7s; }
 .stage[data-state=loading] canvas, .stage[data-state=failed] canvas { opacity: 0; }
-.poster {
-  position: absolute; inset: 0; display: grid; place-items: center end;
-  padding-right: max(4vw, 1rem);
-  background: radial-gradient(55% 55% at 74% 48%, #1c2b30, transparent), var(--void);
-}
-.poster img { height: 86vh; width: auto; animation: float 6s ease-in-out infinite; }
+.poster { position: absolute; inset: 0; background: linear-gradient(#cfd7da, #93a3ab); }
+.poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .poster p {
   position: absolute; left: 50%; bottom: 9rem; translate: -50% 0;
-  color: var(--soft); font-family: var(--mono); font-size: .72rem;
+  color: #22333b; font-family: var(--mono); font-size: .72rem;
   letter-spacing: .22em; text-transform: uppercase;
 }
 @keyframes float { 50% { transform: translateY(-10px); } }
@@ -98,7 +94,9 @@ html.turning { cursor: grabbing; user-select: none; }
 }
 .bar > * { pointer-events: auto; }
 .bar > div { display: flex; gap: .4rem; align-items: center; }
-.who { display: flex; gap: .9rem; align-items: baseline; }
+.who { display: flex; gap: .9rem; align-items: flex-start; margin: 0; }
+.brand { display: flex; flex-direction: column; gap: .35rem; }
+.copyline { font-family: var(--mono); font-size: .68rem; line-height: 1.55; letter-spacing: .06em; color: var(--soft); }
 .who strong {
   font-size: 1.45rem; font-weight: 700; letter-spacing: .01em; line-height: 1;
 }
@@ -109,14 +107,14 @@ html.turning { cursor: grabbing; user-select: none; }
 .who [data-state=listening] { color: var(--ice); }
 .who [data-state=thinking] { color: var(--violet); }
 .who [data-state=speaking] { color: var(--aurora); }
+.manifesto-block { text-align: right; max-width: 15.5rem; }
+.manifesto-block p { margin: .35rem 0 0; font-family: var(--mono); font-size: .68rem; line-height: 1.55; color: var(--soft); }
 .manifesto {
-  font-family: var(--mono); font-size: .7rem; letter-spacing: .18em;
-  text-transform: uppercase; text-decoration: none; color: var(--frost);
-  padding: .5rem .2rem;
+  font-family: var(--mono); font-size: .72rem; letter-spacing: .14em;
+  text-decoration: none; color: var(--frost); padding: .4rem .1rem;
 }
 .manifesto:hover { color: var(--ice); }
-.manifesto::before { content: '[ '; color: var(--hairline); }
-.manifesto::after { content: ' ]'; color: var(--hairline); }
+.manifesto::before { content: '////// '; color: var(--hairline); }
 
 /* ---------- sound toggle: bottom-left, opt-in (Igloo) ---------- */
 .soundtoggle {
@@ -150,8 +148,8 @@ h1 { font-size: clamp(2.7rem, 4.9vw, 4.9rem); line-height: 1; font-weight: 560; 
 .copy h2 { font-size: clamp(2rem, 3.7vw, 3.3rem); line-height: 1.05; font-weight: 540; letter-spacing: -.03em; text-wrap: balance; }
 .copy p { margin-top: 1.1rem; color: var(--soft); font-size: 1.12rem; max-width: 32ch; }
 .scrollhint {
-  position: absolute; left: 50%; bottom: 4.5rem; translate: -50% 0;
-  display: flex; flex-direction: column; align-items: center; gap: .6rem;
+  position: absolute; left: max(1.6rem, env(safe-area-inset-left)); bottom: 4.4rem;
+  display: flex; flex-direction: column; align-items: flex-start; gap: .6rem;
   font-family: var(--mono); font-size: .68rem; letter-spacing: .24em;
   text-transform: uppercase; color: var(--soft); pointer-events: none;
 }
@@ -363,10 +361,11 @@ input[role=switch]:checked::after { left: 23px; }
   .iceblock .chips { margin-inline: 0; padding-inline: 0; }
   .copy h2 { font-size: 1.95rem; }
   h1 { font-size: 2.6rem; }
-  .poster { place-items: start center; padding: 5rem 0 0; }
-  .poster img { height: 52vh; }
+  .poster img { object-position: center top; }
   .bar { padding-left: 1.2rem; }
-  .who span { display: none; }
+  .who [role=status] { display: none; }
+  .manifesto-block { max-width: 10.5rem; }
+  .manifesto-block p { font-size: .58rem; }
   .soundtoggle { bottom: 6.8rem; left: .9rem; }
   .scrollhint { display: none; }
 }

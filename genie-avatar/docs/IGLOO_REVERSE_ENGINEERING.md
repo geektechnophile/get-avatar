@@ -1,8 +1,8 @@
-# Igloo.inc reverse-engineered — the Steam Genie, rebuilt from scratch
+# Igloo.inc reverse-engineered — the Ice-Elemental Genie, exact replica
 
 Reference site: <https://www.igloo.inc/> (Igloo Inc, parent of Pudgy Penguins;
 built by abeto + Bureaux, Awwwards Site of the Year). The Genie page is now a
-scene-for-scene replica of that UI and background, with the **Steam Genie from
+scene-for-scene replica of that UI and background, with the **Ice-Elemental Genie from
 the 35-block 3D master sheet** (`fitme_mascot_3d_reconstruction_spec.html`,
 upload re-verified byte-identical, md5 `c8beb91d…`) standing where Igloo's
 ice structure stands. The previous mascot faces are scrapped: the cartoon
@@ -54,11 +54,11 @@ is documented here as a future post pass rather than faked.
 
 | Igloo | Genie (this build) |
 |---|---|
-| Wordmark top-left | Assistant name, large grotesk, top-left (`.bar .who`) |
-| "Manifesto" top-right | `[ Master Sheet ]` anchor → inside-the-ice scene |
+| Wordmark top-left + `// Copyright © 2026` lines below | Assistant name + `// Copyright © 2026 / {name}, Inc. / All Rights Reserved.` (`.bar .brand`) |
+| `////// Manifesto` + mission paragraph, top-right | Same block; the heading links to the inside-the-ice scene |
 | `Sound: Off` bottom-left | `[ Sound: Off ]` toggle, bottom-left, opt-in (`SoundToggle`) |
 | "Scroll down to discover" | Same, with an animated hairline, on the exterior scene |
-| Scene 1: igloo in snow | **Steam Genie over a steam pool** in the matte-black void (droplet-sparkle pool in `Scene.tsx` `Air`) |
+| Scene 1: igloo in snow | **Ice-Elemental Genie over snow terrain**: pale fog sky + two hazy mountain ridges + textured snowfield with frost sparkles (`Scene.tsx` `Air`, exact exterior replica) |
 | Scene 2: ventures in ice blocks | **GENIE_CO_01 Emotion / _02 Body / _03 Orbit** — capability panels frozen in frosted, corner-bracketed ice blocks with code + readout metas |
 | Scene 3: particle ring + link selector | Scatter chapter (`STOPS` scatter stop) + bracketed platform links `← [ Master Sheet ] [ Conversation ] [ Settings ] →` and the mono footline |
 
@@ -68,40 +68,47 @@ Igloo's. Chips everywhere are bracketed mono selectors; pressed = frost
 fill. DOM text, focus outlines and AA-contrast soft type (`#a9bcc2` on
 `#050708`) are kept.
 
-## 3. The Steam Genie — master sheet body, water steam fog
+## 3. The Ice-Elemental Genie — burly, shirtless, pointy-eared, mist tail
 
 **Body** is the master sheet's figure verbatim: the featureless fog spirit
 of `assets/source/fit_me_mascot.png` (spec blocks 01–15: volumetric proxy,
 plume flow-field, density shells, spline spine, tail IK), baked KTX2s,
 52-ARKit morphs, 13 clips. Nothing about the body changed.
 
-**Whole body is water steam fog.** The baked blue painting is remapped
-by luminance to a steam ramp in `src/gl/smoke.ts` (core and shells:
-shadow vapour → mist → warm-white core, painting detail kept at ~1/3),
-lit as steam (warm-white key, bright vapor rim, faint warm edge), with
-the +50% fog density (`FOG_DENSITY = 1.5`) retained. Particles are
-white vapor wisps with bright droplet motes.
+**The being is a burly ice-elemental**: massive bare crystal torso and
+thick fog arms (shell reach widened in `smoke.ts` for the bulky frame),
+**pointy ice ears** (crystal shard cones parented to the Head bone in
+`Scene.tsx`, following every head turn), clean jaw — **no beard** — bare
+wrists — **no gold cuffs** anywhere — and below the waist its legs
+**dissolve into a misty spiral tail** (the master sheet's own topology,
+blocks 01–15). There is no clothing: the torso is bare translucent ice.
 
-**Face** (`src/gl/face.ts`, palette `STEAM_SKIN`/`STEAM_EYE` in
-`src/core/igloo.ts`, sizes in `src/core/mascotFace.ts`): steam-vapor
-skin (warm-white core, mist mid-tones, cool grey folds, droplet glints)
-with the crystal elements now **condensed inside the steam** — shard-
-cluster eyes around glowing warm-white cores that drift with gaze
-(spec block 17), a faceted crystal nose ridge, and a steam-rimed smile
+**Whole body is glacier ice fog.** The baked painting is remapped by
+luminance to an ice ramp in `src/gl/smoke.ts` (core and shells: slate
+shadow → glacier → frost core, painting detail kept at ~1/3), lit as
+Igloo's ice (glacier rim, faint aurora-violet edge), with the +50% fog
+density (`FOG_DENSITY = 1.5`) retained. Particles are glacier wisps
+with frost motes.
+
+**Face** (`src/gl/face.ts`, palette `ICE_SKIN`/`ICE_EYE` in
+`src/core/igloo.ts`, sizes in `src/core/mascotFace.ts`): glacier-ice
+skin (frost core, glacier mid-tones, slate folds, facet sparkles) —
+shard-cluster eyes around glowing frost cores that drift with gaze
+(spec block 17), a faceted crystal nose ridge, and a frost-rimed smile
 over pointed shard teeth. Rest = the master's friendly open smile
 (`mouthSmile .48`, `jawOpen .14`).
 
-The new concept master `assets/source/steam_genie_face_master.png` is generated from
-`fit_me_mascot.png` itself — same silhouette, pose and curling tail as
-the animated mascot, in white steam with a small glowing-eyed face —
-so master, login poster (`public/genie/poster.webp`, built by
-`build_poster.py` from it) and the 3D figure are visibly the same
-character. (An earlier close-up steam face read as a different
-character entirely; that generation was discarded.) The face
-*texture* on rebake still comes from the traced `genie_face_master.png`
-(aligned to the traced outlines); the steam look is painted in-shader.
-The human-beauty master from `8162048` and the ice master were deleted
-("scrap") as superseded.
+The new concept master `assets/source/ice_elemental_genie_master.png` is the burly
+being itself — bare crystal torso, both pointy ears front-facing, clean
+jaw, mist tail — over the pale foggy mountain background, and doubles
+as the login poster (`public/genie/poster.webp`, opaque, built by
+`build_poster.py` from it; the earlier steam close-up and the cartoon
+poster both mismatched the animated figure and were discarded). The
+face *texture* on rebake still comes from the traced
+`genie_face_master.png` (aligned to the traced outlines); the elemental
+look is painted in-shader and augmented with the ear shards. The
+human-beauty master from `8162048`, the ice master and the steam master
+were deleted ("scrap") as superseded.
 
 ## 4. Rig behaviour, Igloo-style
 
@@ -126,7 +133,7 @@ the layers paint.
 ## 5. Tokens & canon (`src/core/igloo.ts`, asserted in `tests/igloo.test.ts`)
 
 `IGLOO` palette (void/deep/raise/hairline/frost/glacier/ice/aurora/violet),
-`STEAM_SKIN` ramp, `STEAM_EYE` colours, `STEAM_FACE` (9 eye shards, 3
+`ICE_SKIN` ramp, `ICE_EYE` colours, `ICE_FACE` (9 eye shards, 3
 bands, core ratio 0.48, 6 upper teeth, 5 nose facets). CSS variables in
 `globals.css` mirror the palette hexes; tests pin both.
 
@@ -134,7 +141,7 @@ bands, core ratio 0.48, 6 upper teeth, 5 nose facets). CSS variables in
 
 `npm run assets` as before (NumPy/SciPy/OpenCV + `ktx`): keep the traced master-sheet face texture (`genie_face_master.png`,
 aligned to `X0,Y0,SZ` in `face_mesh.py`) — the shader paints the
-steam face over it; `steam_genie_face_master.png` is the poster/concept. The sandbox still lacks the
+ice face over it; `ice_elemental_genie_master.png` is the poster/concept. The sandbox still lacks the
 `ktx`/imaging stack, so shipped GLB/KTX2 are untouched and this build's
 face/UI/smoke changes are all runtime code.
 
@@ -148,5 +155,9 @@ face/UI/smoke changes are all runtime code.
 - `fd271af` — UI regenerated from scratch as an Igloo replica;
   Ice Genie with an ice-elements-only face.
 - `3b920f4`/`d892675` — fog density +50%.
-- This build — whole body (and face skin) changed to water steam fog;
-  crystal face elements condense inside the steam.
+- `87a0fd8`/`928fbf2` — whole body to water steam fog; master/poster
+  matched to the animated figure.
+- This build — **exact Igloo replica**: light fog/mountain/snow exterior,
+  exact foreground chrome; Genie transformed into a burly, shirtless,
+  pointy-eared ice-elemental (no beard, no gold cuffs, mist tail);
+  steam material replaced by glacier ice. Everything else unchanged.

@@ -6,7 +6,7 @@ import { Caption, Icon } from './bits';
 import { statusText, useKeys, useMic, useView } from './hooks';
 export function Status({ s }: { s: Session }) {
   const v = useView(s.ctl, v => ({ link: v.link, conversation: v.conversation, posture: v.posture })), set = useUI(u => u.set), [mic, setMic] = useState(s.mic.state); useEffect(() => { const t = setInterval(() => setMic(s.mic.state), 250); return () => clearInterval(t); }, [s]);
-  return <header className="bar"><p className="who"><strong>{s.config.assistantName}</strong><span role="status" data-state={v.link !== 'online' ? 'off' : v.conversation}>{statusText(v, mic)}</span></p><div><a className="manifesto" href="#scene-ice">Master Sheet</a><button className="icon" aria-label="Settings" onClick={() => set({ settings: true })}><Icon n="gear" /></button></div></header>;
+  return <header className="bar"><p className="who"><span className="brand"><strong>{s.config.assistantName}</strong><span className="copyline">// Copyright © 2026<br />{s.config.assistantName}, Inc.<br />All Rights Reserved.</span></span><span role="status" data-state={v.link !== 'online' ? 'off' : v.conversation}>{statusText(v, mic)}</span></p><div><div className="manifesto-block"><a className="manifesto" href="#scene-ice">Manifesto</a><p>Our mission is to build the next generation of consumer brands at the intersection of Community, AI, and crypto.</p></div><button className="icon" aria-label="Settings" onClick={() => set({ settings: true })}><Icon n="gear" /></button></div></header>;
 }
 /** Igloo's opt-in sound switch, bottom-left: never starts on its own. */
 export function SoundToggle({ s }: { s: Session }) {

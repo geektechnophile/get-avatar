@@ -43,7 +43,7 @@ describe('360° view constructor (core/view360)', () => {
 
 describe('mascot face (core/mascotFace + presets)', () => {
   const neutral = new Map(MOODS.neutral.face);
-  it('rests on the master sheet Steam Genie smile: friendly, open, steam-rimed', () => {
+  it('rests on the master sheet Ice-Elemental Genie smile: friendly, open, frost-rimed', () => {
     expect(neutral.get(at('mouthSmileLeft'))).toBe(MASCOT_SMILE.mouthSmile);
     expect(neutral.get(at('mouthSmileRight'))).toBe(MASCOT_SMILE.mouthSmile);
     expect(MASCOT_SMILE.mouthSmile).toBeGreaterThanOrEqual(.45);

@@ -11,7 +11,7 @@ def line(P,n):      # smooth curve through hand-placed points, evenly spaced
     P=np.array(P,float)*K; t=np.r_[0,np.cumsum(np.hypot(*np.diff(P,axis=0).T))]; f=CubicSpline(t,P); u=np.linspace(0,t[-1],400); q=f(u); a=np.r_[0,np.cumsum(np.hypot(*np.diff(q,axis=0).T))]; s=np.linspace(0,a[-1],n); return np.stack([np.interp(s,a,q[:,i]) for i in(0,1)],1)
 # outlines in master pixels, outer corner to inner corner (eyes), left to right (mouth)
 # Master-sheet tracing (35-block spec, blocks 16-21): the faced master's own tall eye openings.
-# The Steam Genie face is painted over these in src/gl/face.ts (condensed crystal clusters in steam,
+# The Ice-Elemental Genie's face is painted over these in src/gl/face.ts (crystal shard clusters,
 # frost-rimed shard teeth, crystal nose ridge) — geometry stays the master's, as the spec prescribes.
 EYES={'Right':([(463,267),(464.5,256.5),(469.5,248.5),(477,244.3),(485,244.5),(492.5,248),(499.5,255),(505,265.5),(508.3,277),(508.8,287),(506.5,293)],[(463,267),(466,275.5),(472.5,282),(481,287),(490,291.5),(499,294.5),(506.5,293)]),
       'Left':([(590,266),(589,255.5),(584,248),(576,244.8),(568,246),(560.5,251),(554.8,258.5),(550.8,268),(549.2,278),(549.6,287.5),(551.5,293)],[(590,266),(587,274.5),(580.5,281.5),(572,287.3),(563,292),(556,294.2),(551.5,293)])}
@@ -111,7 +111,7 @@ def static():
     fade=np.concatenate([border if i==0 else np.ones(len(o[0])) for i,o in enumerate(O)]); return np.concatenate(I),np.concatenate(part),np.concatenate(uv),np.concatenate(ctr),fade
 X0,Y0,SZ=400.,165.,280.      # square of the master that the face texture shows
 if __name__=='__main__':
-    src = SRC+'genie_face_master.png'   # traced master-sheet face (aligned to the outlines above); the steam master is a full-body poster/concept and is NOT face-crop aligned — the steam look is painted in src/gl/face.ts
+    src = SRC+'genie_face_master.png'   # traced master-sheet face (aligned to the outlines above); the elemental master is a full-body poster/concept and is NOT face-crop aligned — the ice look is painted in src/gl/face.ts
     im=cv2.imread(src).astype('f4'); n=1024; gx,gy=np.meshgrid((X0+(np.arange(n)+.5)/n*SZ)/K-.5,(Y0+(np.arange(n)+.5)/n*SZ)/K-.5); t=cv2.remap(im,gx.astype('f4'),gy.astype('f4'),cv2.INTER_LANCZOS4)
     t=t+(t-cv2.GaussianBlur(t,(0,0),5))*.55; keep=np.ones((n,n),'f4')      # crisper strokes, then wash the painted eyes and mouth out of the skin
     px=lambda P:np.round((P-[X0,Y0])/SZ*n).astype(int)
