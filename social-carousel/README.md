@@ -46,3 +46,20 @@ npm run build      # production bundle in dist/
 | `src/style.css` | chamber gradient, bracket reticle, glitch animation, responsive HUD |
 | `src/main.js` | shape samplers, Three.js stage, GLSL morph particles, bloom, drag physics, audio engine |
 | `vite.config.js` | dev/preview server on `0.0.0.0:4173`, all hosts allowed (preview proxy) |
+
+## v2 — alignment fixes vs. the first build
+
+Compared side-by-side with igloo.inc (see `../ux-screenshots/08–10`):
+
+| Gap in v1 | v2 fix |
+|---|---|
+| Flat emissive white particles, no depth | Lit shader: wrap-diffuse pseudo-normal lighting, radial/height AO approximation, slate→mid→frost three-stop grading |
+| Straight-line morphs clumping into a vertical column | Spring-integrated morph (k=26, ζ=1.05, no overshoot), per-particle staggered smootherstep, curl-noise advection + Y-swirl mid-flight, correspondence-sorted targets (height/angle) |
+| Point-based pointer repulsion | Radial distance to the pointer **ray** in sculpture-local space |
+| No collision boundary | Reactive spider-web cylinder (r=1.58): grid shader glows and ripples only where sampled particles reach it |
+| Visible rectangular background/floor edges | Gradient sky dome + `FogExp2` matched to the horizon colour; oversized floor with radial alpha falloff into fog |
+| Hard plinth seams, harsh shadow | Per-ring roughness variation, bump/roughness-mapped top, softer contact shadow |
+| Bloom washing out the whole body | `UnrealBloomPass` threshold 0.9, strength 0.34 — only the HDR halo core and hot highlights bloom |
+| Weak overhead halo | HDR-white torus core (colour ×2.4) + additive glow torus + flat glow disc, synced with the shader's top light vector |
+| Abrupt HUD label swaps | Scramble progress is driven by the morph spring value each frame; selector shifts with rotation/morph momentum |
+| Audio not reacting | Whoosh intensity ∝ drag velocity, settle chime on spring landing, master lowpass brightness follows burst/stir energy |

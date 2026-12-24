@@ -52,6 +52,7 @@ a{color:inherit}
 .hud-selector{
   left:50%;bottom:8.5%;transform:translateX(-50%);
   display:flex;align-items:center;gap:clamp(16px,4vmin,40px);white-space:nowrap;
+  will-change:transform;
 }
 .sel-dim{
   font-size:clamp(11px,1.6vmin,14px);letter-spacing:.34em;text-transform:uppercase;
