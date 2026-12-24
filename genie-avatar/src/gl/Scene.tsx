@@ -42,13 +42,13 @@ export function Genie({ ctl }: { ctl: AvatarController }) {
   return <primitive object={root} />;
 }
 
-/** Night-blue air with a slow fog, a glow behind the figure and a pool of light under the tail. */
+/** Matte-black Igloo air with a slow frost fog, a glacier halo behind the figure and a pool of light under the tail. */
 export function Air() {
   const gl = useThree(s => s.gl) as unknown as WebGPURenderer, scene = useThree(s => s.scene) as unknown as Scene3, maps = use(loadMaps(gl));
-  const pool = useMemo(() => { const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }), c = uv().sub(.5).mul(2), r = c.length(), n = texture(maps.noise, c.mul(.35).add(vec2(smoke.clock.mul(.012), 0))).r; m.colorNode = mix(vec3(.10, .26, .8), vec3(.42, .5, 1), smoothstep(.6, 0, r)).mul(smoke.tint); m.opacityNode = smoothstep(1, 0, r).pow(2.2).mul(n.mul(.7).add(.35)).mul(sin(r.mul(26).sub(smoke.clock.mul(1.4))).mul(.13).add(.87)).mul(.42).mul(smoke.appear); return { g: new PlaneGeometry(3.4, 3.4), m }; }, [maps]);
+  const pool = useMemo(() => { const m = new MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide }), c = uv().sub(.5).mul(2), r = c.length(), n = texture(maps.noise, c.mul(.35).add(vec2(smoke.clock.mul(.012), 0))).r; m.colorNode = mix(vec3(.06, .10, .14), vec3(.30, .40, .48), smoothstep(.6, 0, r)).mul(smoke.tint);      /* Igloo pool of light: pale glacier on matte black */ m.opacityNode = smoothstep(1, 0, r).pow(2.2).mul(n.mul(.7).add(.35)).mul(sin(r.mul(26).sub(smoke.clock.mul(1.4))).mul(.13).add(.87)).mul(.42).mul(smoke.appear); return { g: new PlaneGeometry(3.4, 3.4), m }; }, [maps]);
   useEffect(() => {
     const at = glow.at as never as ReturnType<typeof uniform<'vec2', never>>, d = screenUV.sub(at as never).mul(vec2(1.25, .9)) as never as ReturnType<typeof vec2>, near = smoothstep(.62, 0, d.length()), fog = texture(maps.noise, screenUV.mul(vec2(.9, .5)).add(vec2(side.add(smoke.clock.mul(.004)), smoke.clock.mul(.006)))), haze = fog.b.mul(.65).add(fog.a.mul(.35));
-    const night = mix(vec3(.0022, .003, .013), vec3(.0045, .008, .034), smoothstep(1.1, 0, screenUV.y)); (scene as unknown as { backgroundNode: unknown }).backgroundNode = night.add(vec3(.014, .04, .19).mul(near.pow(1.9)).mul(haze.mul(.95).add(.35)).mul(smoke.tint).mul(float(glow.force as never))).add(vec3(.012, .016, .055).mul(haze.pow(3)).mul(.7)); return () => { (scene as unknown as { backgroundNode: unknown }).backgroundNode = null; };
+    const night = mix(vec3(.003, .004, .005), vec3(.010, .016, .022), smoothstep(1.1, 0, screenUV.y)); (scene as unknown as { backgroundNode: unknown }).backgroundNode = night.add(vec3(.05, .09, .11).mul(near.pow(1.9)).mul(haze.mul(.95).add(.35)).mul(smoke.tint).mul(float(glow.force as never))).add(vec3(.020, .030, .045).mul(haze.pow(3)).mul(.7));      /* matte-black void, frost halo behind the figure */ return () => { (scene as unknown as { backgroundNode: unknown }).backgroundNode = null; };
   }, [scene, maps]);
   return <mesh geometry={pool.g} material={pool.m} rotation={[-Math.PI / 2, 0, 0]} position={[-.1, -1.2, 0]} renderOrder={-1} />;
 }

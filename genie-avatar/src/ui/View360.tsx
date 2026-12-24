@@ -20,7 +20,7 @@ export function View360() {
   return <div className="view360" aria-label="360 degree view constructor">
     <div className="v360top">
       <span className="dial" aria-hidden="true"><i style={{ transform: `rotate(${deg}deg)` }} /></span>
-      <p><strong>{deg}°</strong><span>{near ? near.label : spinning ? 'Turntable' : 'Free orbit'} · drag the genie to spin it</span></p>
+      <p><strong>AZ {String(deg).padStart(3, '0')}°</strong><span>{near ? near.label : spinning ? 'Turntable' : 'Free orbit'} · drag the genie to spin it</span></p>
       <button type="button" className="chip" aria-pressed={spinning} onClick={toggle}>{spinning ? 'Stop turntable' : '360° turntable'}</button>
     </div>
     <div className="chips" role="group" aria-label="Turnaround angles from the reconstruction spec">{VIEW360.map(p => <button key={p.deg} type="button" className="chip" aria-pressed={near?.deg === p.deg} onClick={() => flyTo(p.deg)}>{p.label} {p.deg}°</button>)}</div>

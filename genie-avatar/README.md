@@ -1,5 +1,5 @@
 # Genie avatar
-A talking smoke genie, built from the master images in `assets/source/` — `fit_me_mascot.png` (featureless body) and `genie_face_master.png` (the mascot face) — following the 35-block 3D reconstruction spec in the repo-root `assets/fitme_mascot_3d_reconstruction_spec.html`. See `docs/RECONSTRUCTION_360.md` for the full lineage, the mascot eyes/mouth, and the 360° view constructor. Next.js 16, React 19, Zustand, Three.js (WebGPU, falls back to WebGL 2), React Three Fiber, GSAP ScrollTrigger, Lenis.
+A talking smoke genie, built from the master images in `assets/source/` — `fit_me_mascot.png` (featureless body) and `genie_face_master.png` (the mascot face) — following the 35-block 3D reconstruction spec in the repo-root `assets/fitme_mascot_3d_reconstruction_spec.html`. The face is rebuilt to human beauty standards in Igloo.inc tonality (porcelain ice skin, glacial almond eyes, straight nose, cupid's-bow lips) — see `docs/IGLOO_REVERSE_ENGINEERING.md`. See `docs/RECONSTRUCTION_360.md` for the full lineage and the 360° view constructor. Next.js 16, React 19, Zustand, Three.js (WebGPU, falls back to WebGL 2), React Three Fiber, GSAP ScrollTrigger, Lenis.
 
     npm install
     npm run dev          # http://localhost:4180

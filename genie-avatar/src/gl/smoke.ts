@@ -15,10 +15,10 @@ export function curlAt(maps: Maps, p: V3, n: V3, scale: number, rise = 0): V4 {
 /** Light for soft fog: a wrapped key from the upper left, a cool and a violet light from behind, colour that thickens in the folds, and a chest that glows with the voice. */
 export function fogLight(paint: V3, n: V3, p: V3, fold: F1, density: F1): V3 {
   const v = cameraPosition.sub(positionWorld).normalize(), nv = dot(n, v).clamp(0, 1), key = dot(n, vec3(-.45, .62, .64).normalize()).mul(.5).add(.5), edge = float(1).sub(nv).pow(2.4), left = dot(n, vec3(-.85, .25, -.45).normalize()).clamp(0, 1), right = dot(n, vec3(.8, .1, -.6).normalize()).clamp(0, 1);
-  const shade = mix(vec3(.26, .34, .66), vec3(1.02, 1.02, 1.02), smoothstep(.10, .95, key)), deep = mix(vec3(.34, .44, .80), vec3(1), fold);      // shadows go blue, never grey
+  const shade = mix(vec3(.30, .38, .46), vec3(1.02, 1.03, 1.02), smoothstep(.10, .95, key)), deep = mix(vec3(.55, .64, .72), vec3(1), fold);      // Igloo tonality: slate shadows, desaturated
   const d = p.sub(vec3(CHEST.x, CHEST.y, CHEST.z)).length(), core = exp(d.mul(d).mul(-9)), ripple = sin(d.mul(34).sub(smoke.clock.mul(9))).mul(.5).add(.5).pow(3).mul(exp(d.mul(-2.4)));
-  const lit = paint.mul(shade).mul(deep).add(vec3(.20, .62, 1).mul(left).mul(.22).add(vec3(.52, .40, 1).mul(right).mul(.20)).mul(edge.add(.06))).add(paint.mul(edge).mul(.22));
-  return lit.add(vec3(.10, .58, .95).mul(core.mul(.42).add(ripple.mul(.30))).mul(smoke.voice).mul(density.mul(.8).add(.4))).add(paint.mul(core).mul(.10)).mul(smoke.tint) as unknown as V3;
+  const lit = paint.mul(shade).mul(deep).add(vec3(.45, .72, .88).mul(left).mul(.18).add(vec3(.55, .60, .82).mul(right).mul(.14)).mul(edge.add(.06))).add(paint.mul(edge).mul(.18));
+  return lit.add(vec3(.45, .70, .85).mul(core.mul(.34).add(ripple.mul(.24))).mul(smoke.voice).mul(density.mul(.8).add(.4))).add(paint.mul(core).mul(.10)).mul(smoke.tint) as unknown as V3;
 }
 /** Slow swell of the surface, livelier at loose ends; everything lags behind when the body moves. */
 function drift(loose: F1): V3 {
@@ -34,7 +34,7 @@ export function coreMaterial(maps: Maps) {
   m.positionNode = positionLocal.add(drift(loose)).add(normalLocal.mul(swell.mul(smoke.motion).sub(.006))).add(normalLocal.mul(smoke.scatter).mul(.05));
   const big = curlAt(maps, p, n0, .55, .012), pull = big.yz.sub(.5).mul(texture(maps.genie_color, uv()).a).mul(mix(float(.016), float(.004), calm)).mul(smoke.energy.mul(.35).add(.65)), fine = curlAt(maps, p.add(vec3(big.y.sub(.5), big.z.sub(.5), 0).mul(.10)), n0, 1.25, .030);
   const paint = texture(maps.genie_color, uv().add(pull)).rgb, density = fine.x, bump = vec3(fine.z.sub(.5), fine.y.sub(.5).negate(), 0).mul(mix(float(.50), float(.10), calm)), n = normalWorld.sub(bump).normalize();
-  const k = mix(mix(float(.80), float(1.14), density), float(1), calm.mul(.65)); m.colorNode = fogLight(paint.pow(vec3(1.42, 1.26, 1.06)).mul(k).add(vec3(.10, .30, .46).mul(density.pow(6)).mul(float(1).sub(calm)).mul(.30)) as unknown as V3, n as unknown as V3, p as unknown as V3, fold, density as unknown as F1);
+  const k = mix(mix(float(.80), float(1.14), density), float(1), calm.mul(.65)); m.colorNode = fogLight(paint.pow(vec3(1.42, 1.26, 1.06)).mul(k).add(vec3(.08, .16, .24).mul(density.pow(6)).mul(float(1).sub(calm)).mul(.30)) as unknown as V3, n as unknown as V3, p as unknown as V3, fold, density as unknown as F1);
   // the outline is torn by the curl map and fades into the loose fog, so there is no hard edge from any side
   const nv = dot(normalWorld, cameraPosition.sub(positionWorld).normalize()).clamp(0, 1), torn = nv.add(density.sub(.5).mul(.34)).add(calm.mul(.5));
   m.opacityNode = present(big.w.mul(.7).add(fine.x.mul(.3)) as unknown as F1, p.y.mul(.4).add(.5) as unknown as F1).mul(smoothstep(.10, .52, torn)); m.alphaTest = .04; m.name = 'smoke-core'; return m;
@@ -46,7 +46,7 @@ export function shellMaterial(maps: Maps, layer: number, of: number) {
   m.positionNode = positionLocal.add(drift(loose)).add(normalLocal.mul(reach.mul(uneven).mul(h ** 1.15))).add(vec3(0, reach.mul(h * h * .55), 0)).add(smoke.push.mul(h * .55));
   const big = curlAt(maps, p, n0, .62, .020), fine = curlAt(maps, p.add(vec3(big.y.sub(.5), big.z.sub(.5), 0).mul(.22 + .16 * h)), n0, 1.55 + .25 * h, .055 + .03 * h), body = fine.x.mul(.72).add(big.w.mul(.34)).add(loose.mul(.10));
   const v = cameraPosition.sub(positionWorld).normalize(), facing = dot(normalWorld, v).clamp(0, 1), strand = float(1).sub(abs(fine.x.mul(2).sub(1))).pow(2), cut = .20 + .42 * h, veil = smoothstep(cut, cut + .26, body.add(strand.mul(.12 + .10 * h))).mul(mix(float(1), float(.14), facing.pow(.9))).mul(smoothstep(0, .16, facing)), a = (1 - Math.pow(1 - .95, 1 / of)) * 1.9 * (1 - .45 * h);
-  const paint = texture(maps.genie_color, uv().add(big.yz.sub(.5).mul(.035).mul(texture(maps.genie_color, uv()).a)), float(1.6)).rgb; m.colorNode = fogLight(mix(paint.pow(vec3(1.3, 1.2, 1.05)), vec3(.34, .46, 1), .12 + .30 * h).mul(strand.mul(.45).add(.85)) as unknown as V3, normalWorld as unknown as V3, p as unknown as V3, fold.mul(.6).add(.4) as unknown as F1, fine.x as unknown as F1);
+  const paint = texture(maps.genie_color, uv().add(big.yz.sub(.5).mul(.035).mul(texture(maps.genie_color, uv()).a)), float(1.6)).rgb; m.colorNode = fogLight(mix(paint.pow(vec3(1.3, 1.2, 1.05)), vec3(.52, .62, .74), .10 + .22 * h).mul(strand.mul(.45).add(.85)) as unknown as V3, normalWorld as unknown as V3, p as unknown as V3, fold.mul(.6).add(.4) as unknown as F1, fine.x as unknown as F1);
   m.opacityNode = veil.mul(a).mul(float(1).sub(calm)).mul(present(big.w.mul(.5).add(fine.x.mul(.5)) as unknown as F1, p.y.mul(.4).add(.5) as unknown as F1)).min(1); m.name = `smoke-shell-${layer}`; return m;
 }
 void max; void vec4;
