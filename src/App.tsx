@@ -187,18 +187,18 @@ export default function App() {
         </div>
       </header>
 
-      <button className={`soundtoggle ${chapter === 3 ? 'soundtoggle--platform' : ''}`} onClick={toggleSound} aria-pressed={soundOn}>
-        [ Sound: {soundOn ? 'On' : 'Off'} ]
+      <button className="soundtoggle" onClick={toggleSound} aria-pressed={soundOn} aria-label={`Sound ${soundOn ? 'on' : 'off'}`}>
+        <svg className="sound-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
+          <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" />
+          {soundOn
+            ? <g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M16 9c1.2 1.6 1.2 4.4 0 6" /><path d="M18.6 6.8c2.4 3.2 2.4 7.2 0 10.4" /></g>
+            : <g stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M16 9.5l5 5M21 9.5l-5 5" /></g>}
+        </svg>
+        Sound: {soundOn ? 'On' : 'Off'}
       </button>
 
-      <div className="hud" aria-hidden="true">
-        <span>{CHAPTER_NAMES[chapter]}</span>
-        <span ref={hudRef}>SCROLL 000%</span>
-        <span className="hud-keys">[ ↑ ↓ ] SCROLL · [ CLICK BLOCK ] EXPLORE · [ ESC ] CLOSE</span>
-      </div>
-
       <p className={`scrollhint ${chapter === 0 && ready ? 'on' : ''}`} aria-hidden="true">
-        Scroll down to discover<span className="scrollhint-line" />
+        <span>Scroll down to<br />discover.</span><span className="scrollhint-line" />
       </p>
 
       {/* ---------- platform selector (scene 04) ---------- */}

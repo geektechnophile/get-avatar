@@ -114,3 +114,28 @@ reconstructed from the teardown's documented values rather than measured.
 4. **Social URLs** — X is verified (`@IglooInc`²); Instagram/Discord point at the brands'
    public profiles. Portfolio facts limited to the companies' public one-liners²; no
    invented metrics, dates beyond the block readouts, or copy.
+
+## 6. Side-by-side comparison vs the reference (2026-12-24)
+
+First visual comparison (user screenshot of ours vs reference captures). Gaps found and fixed in `aee15a3`→this commit:
+
+| Element | Reference | Ours (before) | Fix |
+|---|---|---|---|
+| UI text colour | White everywhere | Dark ink | White type + subtle dark shadow |
+| Extra chrome | None bottom-right | Invented HUD (chapter/scroll%/keys) | Removed |
+| Sound toggle | `Sound: Off` + speaker glyph, no brackets | `[ Sound: Off ]` | Plain label + SVG speaker icon |
+| Scroll hint | Two lines, bottom-left | One line | Two lines |
+| Wordmark | Rounded extra-bold | System sans 800 | ui-rounded stack, 900 |
+| Igloo blocks | Chunky rounded rough dark stone, light leaks through gaps | Sharp pale glass boxes + wire edges | RoundedBox, rough bump material, fewer/taller rows, bright core dome in gaps, edges faded to 0.1 |
+| Terrain | Dark rocky grey snow, rugged foreground hill | Near-white smooth | Darker high-contrast rock-snow texture + bump, less centre flattening, scattered rocks |
+| Mountains | Smooth rolling fogged ridges | Flat-shaded cones | High-seg displaced smooth cones w/ rock texture |
+| Hero framing | Igloo ≈55% of frame height | ≈30% | Camera keys moved ~25% closer |
+| Scan readout | Crosshairs + polygon hairlines over lifted blocks | Single floating number | 5-point scan polygon (tags + SVG lines) |
+| Portfolio ice | Rough dark irregular slab, object ghosting through | Smooth glass box, penguin clearly visible | Stronger displacement, faceted frosted transmission, ghostlier inner |
+| Portfolio labels | Spread: code top-left, TEMP right, date+CTA bottom-right, elbow leaders | One stacked tag | Three projected labels with leader elbows, white |
+| Portfolio depth | Faint neighbouring blocks in fog | Empty corridor | Distant ghost blocks |
+| Particle glyphs | Large, readable | ~35% frame height | Scaled ×1.45, larger points |
+
+Still knowingly approximate: opening duration/pacing, exact block counts, portal orientation
+(the reference's ring reads as a ground ring over the disc; ours is a vertical ring the camera
+passes through — flagged for the next visual pass), and all micro-timings from §1's teardown.

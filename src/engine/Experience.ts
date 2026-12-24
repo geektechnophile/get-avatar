@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { PORTFOLIO, PLATFORMS, type PortfolioItem } from '../data/portfolio';
 import { IglooAudio } from './audio';
 import {
   BOX_CORNERS, BOX_EDGES, buildCrystalCluster, buildMountains, buildPenguin, buildPlatformDisc,
-  buildPortfolioBlock, buildTerrain, iglooLayout, particleGlyphs, portalLayout, updateEdgeLines,
+  buildPortfolioBlock, buildTerrain, iglooLayout, makeSnowTexture, particleGlyphs, portalLayout, updateEdgeLines,
   type IglooBlock
 } from './builders';
 import { clamp01, easeInOut, easeOut, mulberry32, smoothstep } from './noise';
@@ -24,9 +25,9 @@ interface BlockRec { item: PortfolioItem; group: THREE.Group; inner: THREE.Group
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The deterministic camera timeline — position/fov are a pure function of scroll progress. */
 const CAM_KEYS: CamKey[] = [
-  { p: 0.00, pos: V(4.6, 2.1, 11.8), look: V(0, 1.5, 0), fov: 55 },
-  { p: 0.06, pos: V(2.9, 1.7, 10.4), look: V(0, 1.5, 0), fov: 54 },
-  { p: 0.12, pos: V(1.7, 1.4, 7.9), look: V(0.6, 1.2, -0.6), fov: 55 },
+  { p: 0.00, pos: V(3.4, 1.95, 9.4), look: V(0, 1.45, 0), fov: 53 },
+  { p: 0.06, pos: V(2.3, 1.65, 8.5), look: V(0, 1.45, 0), fov: 52 },
+  { p: 0.12, pos: V(1.45, 1.4, 6.9), look: V(0.6, 1.2, -0.6), fov: 55 },
   { p: 0.16, pos: V(1.25, 1.05, 3.4), look: V(0.9, 0.9, -2.2), fov: 61 },
   { p: 0.20, pos: V(0.4, 1.25, -6.5), look: V(-1.2, 0.8, -14), fov: 58 },
   { p: 0.30, pos: V(-5.2, 1.9, -11.2), look: V(-3.4, 0.9, -16), fov: 54 },
@@ -94,7 +95,12 @@ export class Experience {
 
   /* portfolio */
   private blocks: BlockRec[] = [];
-  private tags = new Map<string, HTMLElement>();
+  private tagCode = new Map<string, HTMLElement>();
+  private tagTemp = new Map<string, HTMLElement>();
+  private tagCta = new Map<string, HTMLElement>();
+  private scanPts: HTMLElement[] = [];
+  private scanLines: SVGLineElement[] = [];
+  private scanSet: number[] = [];
   private hoverBlockId: string | null = null;
   private detailId: string | null = null;
   private detailBlend = 0;
@@ -153,9 +159,9 @@ export class Experience {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.setPixelRatio(this.pr);
-    this.scene.fog = new THREE.Fog(0xdfe8ec, 16, 82);
+    this.scene.fog = new THREE.Fog(0xc4d0d5, 13, 68);
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 260);
-    this.camera.position.set(7.5, 3.2, 17);
+    this.camera.position.set(5.8, 2.7, 13.5);
 
     await this.step(8, 'Compiling ice…');
     this.scene.add(new THREE.HemisphereLight(0xeaf2f5, 0x8fa5ae, 1.05));
@@ -201,10 +207,10 @@ export class Experience {
   private buildHero() {
     this.heroBlocks = iglooLayout();
     const n = this.heroBlocks.length;
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: 0xd3e4ea, roughness: 0.34, metalness: 0, transmission: 0.28, thickness: 1.1, ior: 1.31,
-      attenuationColor: new THREE.Color(0xa8c8d4), attenuationDistance: 3.5, clearcoat: 0.35, clearcoatRoughness: 0.5
+    const geo = new RoundedBoxGeometry(1, 1, 1, 3, 0.09);
+    const rockTex = makeSnowTexture(); rockTex.repeat.set(2, 2);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0x8d9fa8, roughness: 0.96, metalness: 0, bumpMap: rockTex, bumpScale: 0.55
     });
     this.heroMesh = new THREE.InstancedMesh(geo, mat, n);
     this.heroMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -231,7 +237,7 @@ export class Experience {
 
     this.iglooGlow = new THREE.Mesh(
       new THREE.SphereGeometry(2.62, 32, 18),
-      new THREE.MeshBasicMaterial({ color: 0x9fd8ee, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.BackSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false })
     );
     this.iglooGlow.scale.y = 0.86;
     this.iglooLight = new THREE.PointLight(0xcfe9ff, 0, 11, 1.8);
@@ -305,21 +311,43 @@ export class Experience {
       this.scene.add(group);
       this.blocks.push({ item, group, inner, base: at.clone(), phase: i * 2.1, hoverK: 0, outer });
     });
+    const ghostMat = new THREE.MeshStandardMaterial({ color: 0x93a9b2, roughness: 1, transparent: true, opacity: 0.16 });
+    const grng = mulberry32(31);
+    [[-7.5, 1.2, -25], [7, 2.2, -21], [-5.5, -1.2, -34], [0.5, 3.2, -39], [8.5, -2, -35]].forEach(([x, y, z]) => {
+      const ghost = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.2, 2.4), ghostMat);
+      ghost.position.set(x, y, z);
+      ghost.rotation.set(grng() * 0.6, grng() * 3, grng() * 0.4);
+      this.scene.add(ghost);
+    });
   }
 
   private makeTags() {
     if (!this.labelLayer) return;
-    for (const b of this.blocks) {
+    const mk = (cls: string, html: string) => {
       const el = document.createElement('div');
-      el.className = 'tag tag--block';
-      el.innerHTML = `<span class="tag-code">${b.item.code} — ${b.item.name}</span><span class="tag-meta">${b.item.temp} · ${b.item.date}</span><span class="tag-cta">CLICK TO EXPLORE</span>`;
-      this.labelLayer.appendChild(el);
-      this.tags.set(b.item.id, el);
+      el.className = cls; el.innerHTML = html;
+      this.labelLayer!.appendChild(el);
+      return el;
+    };
+    for (const b of this.blocks) {
+      this.tagCode.set(b.item.id, mk('tag tag--code', `${b.item.code}<br>${b.item.name}`));
+      this.tagTemp.set(b.item.id, mk('tag tag--temp', b.item.temp));
+      this.tagCta.set(b.item.id, mk('tag tag--cta', `${b.item.date}<br><span class="cta-line">CLICK TO EXPLORE</span>`));
     }
-    const scan = document.createElement('div');
-    scan.className = 'tag tag--scan';
-    this.labelLayer.appendChild(scan);
-    this.scanTag = scan;
+    // hero scan polygon: crosshair number tags joined by hairlines (the reference's hover readout)
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'scan-svg');
+    this.labelLayer.appendChild(svg);
+    for (let i = 0; i < 5; i++) {
+      const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      ln.setAttribute('class', 'scan-line');
+      svg.appendChild(ln);
+      this.scanLines.push(ln);
+      const el = document.createElement('div');
+      el.className = 'scanpt';
+      this.labelLayer.appendChild(el);
+      this.scanPts.push(el);
+    }
   }
 
   private buildPortal() {
@@ -347,7 +375,7 @@ export class Experience {
     const centre = V(0, 2.7, -66);
     this.shapes = glyphs.map(src => {
       const out = new Float32Array(src);
-      for (let i = 0; i < count; i++) { out[i * 3] += centre.x; out[i * 3 + 1] += centre.y; out[i * 3 + 2] += centre.z; }
+      for (let i = 0; i < count; i++) { out[i * 3] = centre.x + src[i * 3] * 1.45; out[i * 3 + 1] = centre.y + src[i * 3 + 1] * 1.4; out[i * 3 + 2] = centre.z + src[i * 3 + 2] * 1.3; }
       return out;
     });
     const geo = new THREE.BufferGeometry();
@@ -423,12 +451,14 @@ export class Experience {
       this.heroMesh.setColorAt(i, col);
     }
     if (this.heroMesh.instanceColor) this.heroMesh.instanceColor.needsUpdate = true;
-    if (this.scanTag) {
-      if (id >= 0) {
-        this.scanTag.textContent = String(this.heroBlocks[id].number).padStart(2, '0');
-        this.scanTag.classList.add('on');
-      } else this.scanTag.classList.remove('on');
-    }
+    if (id >= 0) {
+      const hp = this.heroBlocks[id].pos;
+      this.scanSet = this.heroBlocks
+        .map((b, i) => ({ i, d: b.pos.distanceTo(hp) }))
+        .sort((a, b2) => a.d - b2.d)
+        .slice(0, 5)
+        .map(o => o.i);
+    } else this.scanSet = [];
   }
 
   private updateSnow(dt: number) {
@@ -525,19 +555,38 @@ export class Experience {
     };
     const inPortfolio = this.chapter === 1 || this.detailId !== null;
     for (const b of this.blocks) {
-      const el = this.tags.get(b.item.id);
-      if (!el) continue;
-      const active = this.hoverBlockId === b.item.id || this.detailId === b.item.id;
-      el.classList.toggle('active', active);
       const edge = smoothstep(0.17, 0.24, this.progressDist()) * (1 - smoothstep(0.50, 0.56, this.progressDist()));
-      proj(b.group.position.clone().add(V(0, 1.75, 0)), el, inPortfolio && edge > 0.02, 0, -10);
-      el.style.opacity = String(edge);
+      const show = inPortfolio && edge > 0.02;
+      const put = (el: HTMLElement | undefined, off: THREE.Vector3) => {
+        if (!el) return;
+        el.classList.toggle('active', this.hoverBlockId === b.item.id || this.detailId === b.item.id);
+        proj(b.group.position.clone().add(off), el, show);
+        el.style.opacity = String(edge);
+      };
+      put(this.tagCode.get(b.item.id), V(-1.85, 1.62, 0));
+      put(this.tagTemp.get(b.item.id), V(2.05, 0.62, 0));
+      put(this.tagCta.get(b.item.id), V(1.35, -1.42, 0));
     }
-    if (this.scanTag) {
-      if (this.heroHover >= 0 && this.chapter === 0) {
-        const b = this.heroBlocks[this.heroHover];
-        proj(b.pos.clone().add(V(0, 0.35, 0)), this.scanTag, true, 26, -14);
-      } else this.scanTag.style.opacity = '0';
+    // scan polygon (hero hover): crosshair tags + connecting hairlines
+    const scanOn = this.heroHover >= 0 && this.chapter === 0 && this.scanSet.length > 0;
+    const pts: [number, number][] = [];
+    for (let k = 0; k < 5; k++) {
+      const el = this.scanPts[k], ln = this.scanLines[k];
+      if (!scanOn || k >= this.scanSet.length) { if (el) el.style.opacity = '0'; if (ln) ln.setAttribute('opacity', '0'); continue; }
+      const b = this.heroBlocks[this.scanSet[k]];
+      const pr = b.pos.clone().add(V(0, 0.15, 0)).project(this.camera);
+      const x = (pr.x * 0.5 + 0.5) * w, y = (-pr.y * 0.5 + 0.5) * h;
+      pts.push([x, y]);
+      el.textContent = `+ ${b.number}`;
+      el.style.opacity = pr.z < 1 ? '1' : '0';
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    }
+    for (let k = 0; k < pts.length; k++) {
+      const [x1, y1] = pts[k], [x2, y2] = pts[(k + 1) % pts.length];
+      const ln = this.scanLines[k];
+      ln.setAttribute('x1', String(x1)); ln.setAttribute('y1', String(y1));
+      ln.setAttribute('x2', String(x2)); ln.setAttribute('y2', String(y2));
+      ln.setAttribute('opacity', pts.length > 1 ? '0.8' : '0');
     }
   }
 
@@ -560,7 +609,7 @@ export class Experience {
 
     /* intro assembly (scene 01) */
     if (!this.introDone) {
-      const dur = this.reduced ? 0.01 : 3.4;
+      const dur = this.reduced ? 0.01 : 2.4;
       this.introT = clamp01((now - this.introStartedAt) / dur);
       if (this.introT >= 1) { this.introT = 1; this.introDone = true; }
       this.updateHeroMatrices();
@@ -568,16 +617,16 @@ export class Experience {
       (this.wireDome.material as THREE.MeshBasicMaterial).opacity = Math.sin(Math.min(1, this.introT) * Math.PI) * 0.4;
       this.wireDome.scale.setScalar(1 + (1 - ie) * 0.22).setY(0.88 * (1 + (1 - ie) * 0.1));
       this.iglooLight.intensity = ie * 26;
-      (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = ie * 0.16;
-      this.heroEdgeMat.opacity = ie * 0.5;
+      (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = ie * 0.95;
+      this.heroEdgeMat.opacity = ie * 0.3;
     } else {
-      this.heroEdgeMat.opacity += ((this.chapter === 0 ? 0.5 : 0.28) - this.heroEdgeMat.opacity) * Math.min(1, dt * 3);
+      this.heroEdgeMat.opacity += ((this.chapter === 0 ? 0.10 : 0.04) - this.heroEdgeMat.opacity) * Math.min(1, dt * 3);   // seams are gaps of light, not wireframe
       (this.wireDome.material as THREE.MeshBasicMaterial).opacity *= 0.9;
       this.iglooGlow.position.y = 0.1;
       // seam light breathes in the hero, flares as the scroll "wakes" the igloo near the dive
       const wake = smoothstep(0.05, 0.145, this.progressDist());
       this.iglooLight.intensity = 24 + wake * 38 + Math.sin(this.time * 1.7) * 1.6;
-      (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = 0.14 + wake * 0.12;
+      (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = 0.82 + wake * 0.18;
       this.updateHeroHover();
       // lift decay toward targets set by hover
       let dirty = false;
@@ -610,7 +659,7 @@ export class Experience {
     if (aspect < 1) { const ds = 1 + (1 - aspect) * 0.5; pos = look.clone().add(pos.sub(look).multiplyScalar(ds)); fov += 6; }
     if (!this.introDone) {                                        // dolly-in during the assembly
       const k = easeOut(this.introT);
-      pos.lerpVectors(V(7.5, 3.2, 17), pos, 0.25 + 0.75 * k);
+      pos.lerpVectors(V(5.8, 2.7, 13.5), pos, 0.25 + 0.75 * k);
       fov += (1 - k) * 7;
     }
     if (this.detailId) {

@@ -8,18 +8,25 @@ import { fbm2, mulberry32, noise2 } from './noise';
 export function makeSnowTexture(size = 512): THREE.CanvasTexture {
   const c = document.createElement('canvas'); c.width = c.height = size;
   const g = c.getContext('2d')!, rng = mulberry32(42);
-  g.fillStyle = '#e9eff1'; g.fillRect(0, 0, size, size);
-  for (let i = 0; i < 9000; i++) {
-    const x = rng() * size, y = rng() * size, r = rng() * 2.2 + 0.4;
-    const v = 215 + (rng() * 40) | 0;
-    g.fillStyle = `rgba(${v - 12},${v},${v + 4},${0.25 + rng() * 0.4})`;
+  g.fillStyle = '#9dadb4'; g.fillRect(0, 0, size, size);
+  // rocky snow: dark mineral speckle under bright frost flecks (the reference terrain is grey rock-snow, not white)
+  for (let i = 0; i < 5200; i++) {
+    const x = rng() * size, y = rng() * size, r = rng() * 3.2 + 0.5;
+    const dark = rng() < 0.62;
+    g.fillStyle = dark ? `rgba(${78 + rng() * 30 | 0},${94 + rng() * 26 | 0},${104 + rng() * 24 | 0},${0.35 + rng() * 0.45})`
+                       : `rgba(${225 + rng() * 25 | 0},${236 + rng() * 18 | 0},${240},${0.3 + rng() * 0.4})`;
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   }
-  for (let i = 0; i < 46; i++) {                                   // wind-scoured drifts
-    const x = rng() * size, y = rng() * size, w = 40 + rng() * 120;
+  for (let i = 0; i < 60; i++) {                                   // wind-scoured drifts
+    const x = rng() * size, y = rng() * size, w = 30 + rng() * 110;
     const grd = g.createRadialGradient(x, y, 0, x, y, w);
-    grd.addColorStop(0, 'rgba(196,209,216,0.20)'); grd.addColorStop(1, 'rgba(196,209,216,0)');
+    grd.addColorStop(0, 'rgba(70,88,98,0.20)'); grd.addColorStop(1, 'rgba(70,88,98,0)');
     g.fillStyle = grd; g.beginPath(); g.arc(x, y, w, 0, 7); g.fill();
+  }
+  for (let i = 0; i < 240; i++) {                                  // sharp rock flecks
+    const x = rng() * size, y = rng() * size;
+    g.fillStyle = `rgba(52,66,74,${0.4 + rng() * 0.4})`;
+    g.fillRect(x, y, 1 + rng() * 3, 1 + rng() * 2);
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10);
@@ -69,7 +76,7 @@ export function buildTerrain(): THREE.Mesh {
     const x = pos.getX(i), z = pos.getZ(i);
     // flatten the stage around the igloo (r<7) and along the dive corridor (x≈0, z<0)
     const dCentre = Math.hypot(x, z);
-    const flatCentre = THREE.MathUtils.smoothstep(dCentre, 6, 13);
+    const flatCentre = THREE.MathUtils.smoothstep(dCentre, 4.5, 10);
     const corridor = Math.exp(-(x * x) / 26) * THREE.MathUtils.smoothstep(-z, 0, 14);
     const flat = Math.min(flatCentre, 1 - corridor * 0.85);
     let y = (fbm2(x * 0.045 + 7, z * 0.045 + 3, 4) - 0.42) * 3.4;
@@ -80,7 +87,8 @@ export function buildTerrain(): THREE.Mesh {
     pos.setY(i, y - 0.03);
   }
   geo.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ map: makeSnowTexture(), color: 0xf2f5f6, roughness: 0.96, metalness: 0 });
+  const tex = makeSnowTexture();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.7, color: 0xd8dfe2, roughness: 1, metalness: 0 });
   const m = new THREE.Mesh(geo, mat);
   m.position.set(0, 0, -18);
   return m;
@@ -89,25 +97,38 @@ export function buildTerrain(): THREE.Mesh {
 export function buildMountains(): THREE.Group {
   const g = new THREE.Group();
   const rng = mulberry32(2024);
-  const mat = new THREE.MeshStandardMaterial({ color: 0xc9d6dc, roughness: 1, flatShading: true });
+  const tex = makeSnowTexture(); tex.repeat.set(5, 2);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.4, color: 0xc2ced3, roughness: 1 });
   const peaks: [number, number, number, number][] = [
-    [-16, -34, 13, 9], [-5, -40, 17, 12], [8, -38, 15, 10], [20, -33, 12, 8],
-    [-26, -22, 11, 7], [27, -20, 10, 6], [-13, -30, 9, 6], [15, -28, 10, 7]
+    [-17, -40, 19, 12], [-4, -46, 24, 16], [11, -43, 21, 13], [24, -38, 17, 10],
+    [-28, -28, 15, 9], [29, -25, 14, 8], [-12, -35, 13, 8], [18, -32, 14, 9]
   ];
   for (const [x, z, w, h] of peaks) {
-    const geo = new THREE.ConeGeometry(w, h, 9, 4);
+    const geo = new THREE.ConeGeometry(w, h, 44, 10);
     const p = geo.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) {
       const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i);
-      const n = fbm2(vx * 0.3 + rng() * 0, vz * 0.3 + h, 3) - 0.5;
-      p.setX(i, vx * (1 + n * 0.5)); p.setZ(i, vz * (1 + n * 0.5));
-      p.setY(i, vy + n * h * 0.14);
+      const n = fbm2(vx * 0.16 + x * 0.1, vz * 0.16 + vy * 0.08, 4) - 0.5;
+      p.setX(i, vx * (1 + n * 0.55)); p.setZ(i, vz * (1 + n * 0.55));
+      p.setY(i, vy + n * h * 0.16);
     }
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, h / 2 - 1.2, z);
+    mesh.position.set(x, h / 2 - 1.6, z);
     mesh.rotation.y = rng() * Math.PI;
     g.add(mesh);
+  }
+  // scattered foreground/background rocks
+  const rockMat = new THREE.MeshStandardMaterial({ map: tex, color: 0x9fb0b7, roughness: 1, flatShading: true });
+  const r2 = mulberry32(515);
+  for (let i = 0; i < 16; i++) {
+    const s = 0.3 + r2() * 1.1;
+    const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), rockMat);
+    const a = r2() * Math.PI * 2, d = 7 + r2() * 22;
+    rock.position.set(Math.cos(a) * d, s * 0.25, Math.sin(a) * d - 6);
+    rock.scale.y = 0.55 + r2() * 0.4;
+    rock.rotation.set(r2() * 3, r2() * 3, r2() * 3);
+    g.add(rock);
   }
   return g;
 }
@@ -125,14 +146,14 @@ export interface IglooBlock {
 export function iglooLayout(): IglooBlock[] {
   const blocks: IglooBlock[] = [];
   const rng = mulberry32(88);
-  const R = 3.15, rows = 7;
+  const R = 3.15, rows = 5;
   const entranceAz = 0.92;                                  // front-right, toward the hero camera
   const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   let idx = 0;
   for (let r = 0; r < rows; r++) {
-    const el = 0.10 + (r / (rows - 1)) * (Math.PI / 2) * 0.90;
+    const el = 0.12 + (r / (rows - 1)) * (Math.PI / 2) * 0.92;
     const ringR = R * Math.cos(el), y = R * Math.sin(el) * 0.86 + 0.18;
-    const count = Math.max(6, Math.round((2 * Math.PI * ringR) / 0.66));
+    const count = Math.max(5, Math.round((2 * Math.PI * ringR) / 1.02));
     const w = ((2 * Math.PI * ringR) / count) * 0.90;
     for (let i = 0; i < count; i++) {
       const az = (i / count) * Math.PI * 2 + (r % 2 ? Math.PI / count : 0);
@@ -142,7 +163,7 @@ export function iglooLayout(): IglooBlock[] {
         .setFromEuler(new THREE.Euler(-el * 0.55, -az + Math.PI / 2, (rng() - 0.5) * 0.03));
       blocks.push({
         pos, quat,
-        scale: new THREE.Vector3(w, 0.34, 0.74),
+        scale: new THREE.Vector3(w * 0.92, 0.52, 0.88),
         delay: r * 0.11 + rng() * 0.10,
         number: 10 + ((idx++ * 37) % 80)
       });
@@ -150,8 +171,8 @@ export function iglooLayout(): IglooBlock[] {
   }
   // cap stone
   blocks.push({
-    pos: new THREE.Vector3(0, R * 0.86 + 0.34, 0),
-    quat: new THREE.Quaternion(), scale: new THREE.Vector3(0.95, 0.3, 0.95),
+    pos: new THREE.Vector3(0, R * 0.9 + 0.42, 0),
+    quat: new THREE.Quaternion(), scale: new THREE.Vector3(1.05, 0.42, 1.05),
     delay: rows * 0.11 + 0.1, number: 64
   });
   // entrance tunnel: two walls + roof slabs running out along entranceAz
@@ -163,15 +184,15 @@ export function iglooLayout(): IglooBlock[] {
     for (const sgn of [-1, 1]) {
       for (let lvl = 0; lvl < 2; lvl++) {
         blocks.push({
-          pos: base.clone().add(side.clone().multiplyScalar(sgn * 0.62)).add(new THREE.Vector3(0, lvl * 0.36, 0)),
-          quat: qYaw, scale: new THREE.Vector3(0.78, 0.34, 0.34),
+          pos: base.clone().add(side.clone().multiplyScalar(sgn * 0.62)).add(new THREE.Vector3(0, lvl * 0.48, 0)),
+          quat: qYaw, scale: new THREE.Vector3(0.78, 0.46, 0.34),
           delay: 0.05 + s * 0.08 + lvl * 0.03, number: 29
         });
       }
     }
     blocks.push({
-      pos: base.clone().add(new THREE.Vector3(0, 0.92, 0)), quat: qYaw,
-      scale: new THREE.Vector3(0.78, 0.3, 1.7), delay: 0.2 + s * 0.08, number: 25
+      pos: base.clone().add(new THREE.Vector3(0, 1.18, 0)), quat: qYaw,
+      scale: new THREE.Vector3(0.78, 0.4, 1.7), delay: 0.2 + s * 0.08, number: 25
     });
   }
   return blocks;
@@ -235,8 +256,8 @@ export function buildCrystalCluster(seed: number, spread = 0.85, height = 1.5): 
 
 export function buildPenguin(): THREE.Group {
   const g = new THREE.Group();
-  const slate = new THREE.MeshStandardMaterial({ color: 0x33506b, roughness: 0.85 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xf4f8f8, roughness: 0.9 });
+  const slate = new THREE.MeshStandardMaterial({ color: 0x273e52, roughness: 0.95 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xc7d5da, roughness: 0.95 });
   const orange = new THREE.MeshStandardMaterial({ color: 0xe8930c, roughness: 0.7 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.52, 24, 18), slate);
   body.scale.set(1, 1.18, 0.92); body.position.y = 0.55;
@@ -292,14 +313,17 @@ export function buildPortfolioBlock(item: PortfolioItem, seed: number): { group:
   const v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const n = noise2(v.x * 1.6 + seed, v.y * 1.6 + v.z * 1.3) - 0.5;
-    const len = v.length() || 1;
-    v.addScaledVector(v.clone().normalize(), n * 0.16);
-    if (Math.abs(v.y) < len) v.y += n * 0.05;
+    const n = (noise2(v.x * 1.4 + seed, v.y * 1.4 + v.z * 1.2) - 0.5) + (noise2(v.x * 3.4, v.z * 3.1 + seed) - 0.5) * 0.6;
+    v.addScaledVector(v.clone().normalize(), n * 0.34);
+    v.y += n * 0.07;
     p.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
-  const outer = new THREE.Mesh(geo, icePhysical({ roughness: 0.28 }));
+  const outer = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({
+    color: 0x8ba2ae, roughness: 0.52, transmission: 0.62, thickness: 2.4, ior: 1.31,
+    attenuationColor: new THREE.Color(0x5f7f8f), attenuationDistance: 1.4,
+    clearcoat: 0.25, flatShading: true
+  }));
   outer.name = `block-${item.id}`;
   const inner = new THREE.Group();
   const centre = item.inner === 'penguin' ? buildPenguin() : buildLinkRings();
