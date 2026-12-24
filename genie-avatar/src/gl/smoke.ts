@@ -6,6 +6,9 @@ type V3 = Node<'vec3'>; type V4 = Node<'vec4'>; type F1 = Node<'float'>;
 /** One set of controls for every smoke surface, the face and the particles. */
 export const smoke = { energy: uniform(1), voice: uniform(0), scatter: uniform(0), appear: uniform(0), motion: uniform(1), tint: uniform(new Color(1, 1, 1)), push: uniform(new Vector3()), clock: uniform(0) };
 export const CHEST = new Vector3(.02, .27, .12);
+/** Fog density of the mascot: 1.5× the original build (+50%, user request 2026-12-24).
+ *  Multiplies core + shell opacity (clamped) and widens the torn fog edge; the face stays solid ice. */
+export const FOG_DENSITY = 1.5;
 
 /** The curl map seen from three sides at once and mixed by where the surface faces, so there is no seam and no stretched side. */
 export function curlAt(maps: Maps, p: V3, n: V3, scale: number, rise = 0): V4 {
@@ -37,7 +40,7 @@ export function coreMaterial(maps: Maps) {
   const k = mix(mix(float(.80), float(1.14), density), float(1), calm.mul(.65)); m.colorNode = fogLight(paint.pow(vec3(1.42, 1.26, 1.06)).mul(k).add(vec3(.08, .16, .24).mul(density.pow(6)).mul(float(1).sub(calm)).mul(.30)) as unknown as V3, n as unknown as V3, p as unknown as V3, fold, density as unknown as F1);
   // the outline is torn by the curl map and fades into the loose fog, so there is no hard edge from any side
   const nv = dot(normalWorld, cameraPosition.sub(positionWorld).normalize()).clamp(0, 1), torn = nv.add(density.sub(.5).mul(.34)).add(calm.mul(.5));
-  m.opacityNode = present(big.w.mul(.7).add(fine.x.mul(.3)) as unknown as F1, p.y.mul(.4).add(.5) as unknown as F1).mul(smoothstep(.10, .52, torn)); m.alphaTest = .04; m.name = 'smoke-core'; return m;
+  m.opacityNode = present(big.w.mul(.7).add(fine.x.mul(.3)) as unknown as F1, p.y.mul(.4).add(.5) as unknown as F1).mul(smoothstep(.02, .42, torn)).mul(FOG_DENSITY).min(1); m.alphaTest = .04; m.name = 'smoke-core'; return m;
 }
 /** One layer of loose fog around the heart. Seen edge-on the layers pile up into a soft outline, from every direction. */
 export function shellMaterial(maps: Maps, layer: number, of: number) {
@@ -47,6 +50,6 @@ export function shellMaterial(maps: Maps, layer: number, of: number) {
   const big = curlAt(maps, p, n0, .62, .020), fine = curlAt(maps, p.add(vec3(big.y.sub(.5), big.z.sub(.5), 0).mul(.22 + .16 * h)), n0, 1.55 + .25 * h, .055 + .03 * h), body = fine.x.mul(.72).add(big.w.mul(.34)).add(loose.mul(.10));
   const v = cameraPosition.sub(positionWorld).normalize(), facing = dot(normalWorld, v).clamp(0, 1), strand = float(1).sub(abs(fine.x.mul(2).sub(1))).pow(2), cut = .20 + .42 * h, veil = smoothstep(cut, cut + .26, body.add(strand.mul(.12 + .10 * h))).mul(mix(float(1), float(.14), facing.pow(.9))).mul(smoothstep(0, .16, facing)), a = (1 - Math.pow(1 - .95, 1 / of)) * 1.9 * (1 - .45 * h);
   const paint = texture(maps.genie_color, uv().add(big.yz.sub(.5).mul(.035).mul(texture(maps.genie_color, uv()).a)), float(1.6)).rgb; m.colorNode = fogLight(mix(paint.pow(vec3(1.3, 1.2, 1.05)), vec3(.52, .62, .74), .10 + .22 * h).mul(strand.mul(.45).add(.85)) as unknown as V3, normalWorld as unknown as V3, p as unknown as V3, fold.mul(.6).add(.4) as unknown as F1, fine.x as unknown as F1);
-  m.opacityNode = veil.mul(a).mul(float(1).sub(calm)).mul(present(big.w.mul(.5).add(fine.x.mul(.5)) as unknown as F1, p.y.mul(.4).add(.5) as unknown as F1)).min(1); m.name = `smoke-shell-${layer}`; return m;
+  m.opacityNode = veil.mul(a).mul(float(1).sub(calm)).mul(present(big.w.mul(.5).add(fine.x.mul(.5)) as unknown as F1, p.y.mul(.4).add(.5) as unknown as F1)).mul(FOG_DENSITY).min(1); m.name = `smoke-shell-${layer}`; return m;
 }
 void max; void vec4;

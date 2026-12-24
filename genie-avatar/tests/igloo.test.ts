@@ -40,6 +40,16 @@ describe('Igloo tonality tokens (core/igloo)', () => {
   });
 });
 
+describe('fog density (gl/smoke + gl/particles)', () => {
+  it('the mascot fog is 50% denser than the original build, face excluded', () => {
+    const smoke = readFileSync('src/gl/smoke.ts', 'utf8');
+    expect(smoke).toContain('export const FOG_DENSITY = 1.5');
+    expect(smoke.match(/mul\(FOG_DENSITY\)/g)).toHaveLength(2);              // core + shells
+    expect(smoke).toContain('smoothstep(.02, .42, torn)');                   // wider fog edge, less torn away
+    expect(readFileSync('src/gl/particles.ts', 'utf8')).toContain('.0825 * fine');   // wisps: .055 × 1.5
+  });
+});
+
 describe('ice face canon (core/igloo + core/mascotFace)', () => {
   it('crystal eyes: faceted cluster around a glowing core at the canon ratio', () => {
     expect(ICE_FACE.eyeShards).toBe(9);
