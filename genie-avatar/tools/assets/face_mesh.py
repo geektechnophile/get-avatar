@@ -111,7 +111,7 @@ def static():
     fade=np.concatenate([border if i==0 else np.ones(len(o[0])) for i,o in enumerate(O)]); return np.concatenate(I),np.concatenate(part),np.concatenate(uv),np.concatenate(ctr),fade
 X0,Y0,SZ=400.,165.,280.      # square of the master that the face texture shows
 if __name__=='__main__':
-    src = SRC+('steam_genie_face_master.png' if os.path.exists(SRC+'steam_genie_face_master.png') else 'genie_face_master.png')   # Steam Genie master (assets/source/steam_genie_face_master.png); fall back to the traced master-sheet face
+    src = SRC+'genie_face_master.png'   # traced master-sheet face (aligned to the outlines above); the steam master is a full-body poster/concept and is NOT face-crop aligned — the steam look is painted in src/gl/face.ts
     im=cv2.imread(src).astype('f4'); n=1024; gx,gy=np.meshgrid((X0+(np.arange(n)+.5)/n*SZ)/K-.5,(Y0+(np.arange(n)+.5)/n*SZ)/K-.5); t=cv2.remap(im,gx.astype('f4'),gy.astype('f4'),cv2.INTER_LANCZOS4)
     t=t+(t-cv2.GaussianBlur(t,(0,0),5))*.55; keep=np.ones((n,n),'f4')      # crisper strokes, then wash the painted eyes and mouth out of the skin
     px=lambda P:np.round((P-[X0,Y0])/SZ*n).astype(int)

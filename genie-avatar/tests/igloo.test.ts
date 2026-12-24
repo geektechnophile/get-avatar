@@ -40,6 +40,9 @@ describe('Igloo tonality tokens (core/igloo)', () => {
     expect(journey).toContain('GENIE_CO_03');
     expect(journey).toContain('Scroll down to discover');
     expect(readFileSync('src/ui/Dock.tsx', 'utf8')).toContain('SoundToggle');
+    // login poster and master are the same steam figure as the animated mascot (user-reported mismatch fix)
+    expect(readFileSync('tools/assets/build_poster.py', 'utf8')).toContain('steam_genie_face_master.png');
+    expect(readFileSync('tools/assets/face_mesh.py', 'utf8')).not.toContain("src = SRC+('steam_genie_face_master.png'");
   });
 });
 

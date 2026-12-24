@@ -91,12 +91,16 @@ cluster eyes around glowing warm-white cores that drift with gaze
 over pointed shard teeth. Rest = the master's friendly open smile
 (`mouthSmile .48`, `jawOpen .14`).
 
-The new concept master `assets/source/steam_genie_face_master.png` (friendly
-face made of billowing white steam with glowing vapor eyes and
-droplets, pictured in the git history of the previous build's ice
-master) is what `face_mesh.py` prefers for the face texture on the
-next rebake; geometry tracing is the master sheet's own outlines, and
-the human-beauty master from `8162048` and the ice master were deleted
+The new concept master `assets/source/steam_genie_face_master.png` is generated from
+`fit_me_mascot.png` itself — same silhouette, pose and curling tail as
+the animated mascot, in white steam with a small glowing-eyed face —
+so master, login poster (`public/genie/poster.webp`, built by
+`build_poster.py` from it) and the 3D figure are visibly the same
+character. (An earlier close-up steam face read as a different
+character entirely; that generation was discarded.) The face
+*texture* on rebake still comes from the traced `genie_face_master.png`
+(aligned to the traced outlines); the steam look is painted in-shader.
+The human-beauty master from `8162048` and the ice master were deleted
 ("scrap") as superseded.
 
 ## 4. Rig behaviour, Igloo-style
@@ -128,10 +132,9 @@ bands, core ratio 0.48, 6 upper teeth, 5 nose facets). CSS variables in
 
 ## 6. Rebake (local machine)
 
-`npm run assets` as before (NumPy/SciPy/OpenCV + `ktx`): align
-`ice_genie_face_master.png` into the face square (`X0,Y0,SZ` in
-`face_mesh.py`) or keep the traced master-sheet face texture — the shader
-paints the ice face over either. The sandbox still lacks the
+`npm run assets` as before (NumPy/SciPy/OpenCV + `ktx`): keep the traced master-sheet face texture (`genie_face_master.png`,
+aligned to `X0,Y0,SZ` in `face_mesh.py`) — the shader paints the
+steam face over it; `steam_genie_face_master.png` is the poster/concept. The sandbox still lacks the
 `ktx`/imaging stack, so shipped GLB/KTX2 are untouched and this build's
 face/UI/smoke changes are all runtime code.
 
