@@ -115,3 +115,31 @@ Compared side-by-side with igloo.inc (see `../ux-screenshots/08–10`):
    `aspect-ratio: 4/3` + `object-fit: contain` thumbnails, `overflow:hidden`
    cards/lightbox, locked nowrap badge rows, and a graceful
    "Preview unavailable" state instead of broken-image placeholder text.
+
+## v6 — mandatory-corrections pass (audit hardening of v5)
+
+Audited each v5 system against the stricter acceptance criteria and hardened the gaps,
+without replacing working architecture:
+
+1. **Halo & atmosphere** — halo core raised to HDR ×6.4 (thicker tube), glow/disc
+   strengthened, dome gradient deepened for contrast, `FogExp2` density 0.045 → 0.05,
+   fog banks and light cone reinforced. Foreground detail preserved (particles use
+   their own capped manual fog term).
+2. **Pedestal** — still exactly 7 rings; rings 2–5 now receive a **per-ring**
+   proximity uniform. CPU sampling mirrors the GPU shader's viscous stagger
+   (seed-aware) and burst scale, accumulates Gaussian influence per ring from
+   particle positions, then smooths each ring with staggered time constants so
+   ripple influence propagates across the stack and relaxes on settle. Displacement
+   is radial **and** vertical.
+3. **Fluid particles** — new `FLUID` config (viscosity/cohesion/damping/curl gain)
+   feeds shader uniforms and the morph spring ζ. Curl is now two-octave
+   finite-difference noise with a stability clamp on advection; cohesion pulls
+   particles toward their shared morph-path midpoint; momentum trails behind the
+   CPU spring velocity (`uMorphVel`); cage overshoot converts to tangential slide.
+4. **Cage** — hard contact threshold (`smoothstep` on the contact field) so the web
+   is truly invisible without interaction; hover cursor glow reduced; dissipation
+   accelerated to `exp(-2.6·dt)`.
+5. **UI/assets** — fixed an SVG height conflict in the arrow CSS (duplicate
+   `height` broke the normalized aspect); FitMe gallery images load eagerly with
+   async decoding (no lazy-load placeholder state) and were validated by decoding
+   and XML-parsing all 35 embedded SVG assets.

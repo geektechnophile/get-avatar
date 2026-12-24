@@ -43,7 +43,7 @@ a{color:inherit}
   display:grid;place-items:center;color:rgba(255,255,255,.85);
   transform:translateY(-50%);transition:color .25s,opacity .25s;opacity:.85;overflow:hidden;
 }
-.hud-arrow svg{width:64px;height:12px;max-width:100%;height:auto;overflow:hidden}
+.hud-arrow svg{width:64px;height:12px;max-width:100%;overflow:hidden}
 .hud-arrow.left{left:clamp(16px,4vw,64px)}
 .hud-arrow.right{right:clamp(16px,4vw,64px)}
 .hud-arrow:hover{color:#fff;opacity:1}

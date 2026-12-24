@@ -219,7 +219,7 @@ function render() {
     card.className = "card";
     card.id = "blk-" + b.num;
     card.innerHTML = `
-      <div class="img-side" title="Click to zoom"><img src="${b.src}" alt="${b.title}" loading="lazy"></div>
+      <div class="img-side" title="Click to zoom"><img src="${b.src}" alt="${b.title}" decoding="async" draggable="false"></div>
       <div>
         <div class="meta-top"><span class="pill">Block ${b.num} / 35</span><span class="set-pill">${b.set}</span></div>
         <h3>${b.title}</h3>
