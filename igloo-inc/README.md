@@ -9,6 +9,9 @@ and instrument-style UI.
 ```bash
 # serve this folder (or the repo root and open /igloo-inc/)
 python3 -m http.server 4173 --directory igloo-inc
+# or the bundled server (same thing, plus it redirects mistaken
+# absolute-path URLs like /home/user/get-avatar/igloo-inc to /):
+python3 igloo-inc/server.py
 # → http://localhost:4173
 ```
 
