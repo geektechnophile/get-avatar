@@ -79,3 +79,14 @@ Compared side-by-side with igloo.inc (see `../ux-screenshots/08–10`):
   RGB-split glitch by the same spring value; brackets breathe with spring velocity.
   The old DOM selector is retained only as a visually-hidden accessible equivalent
   (revealed on focus).
+
+## v4 — scene-layer pass (seam, halo, pedestal melt, proximity cage, SDF HUD, framing)
+
+| Gap | Fix |
+|---|---|
+| Hard vertical seam at the right edge; no depth to hide world bounds | Backdrop is now a large inverted sphere (r=70, far plane 160) shaded from the 3D view direction — no UVs, so no azimuth seam. `FogExp2(color, 0.045)` matches the dome's horizon band (locked in-shader); floor radius grew to 60 so its edge is fully fogged before it can show. The vertical atmosphere cards were removed (they were plane edges) and replaced with horizontal fog-depth rings. |
+| Halo missing/dim; lighting unmotivated | Halo ring lowered to y=2.52 (previously cropped by the top of frame) and rebuilt as a custom shader torus: soft radial falloff from the centreline + Fresnel, HDR core that only the bloom catches. A `SpotLight` from the ring height plus a world-normal top-light term in the particle shader (`uHaloLift`, pulsed on switch) tie the visible ring to the top-down shading. Light cone fades at its silhouette. |
+| Pedestal rings flat/disconnected | `radialFogFade()` (`onBeforeCompile`) mixes floor/plinth materials toward the fog colour by `smoothstep(innerR, outerR, length(worldPos.xz))`; metalness lowered (0.04–0.22) with env/clearcoat sheen retained; a low-opacity mirrored halo sheen + reflection ring fakes the planar reflection on the floor. |
+| Cage grid statically visible | Base web alpha is now exactly 0. Alpha comes only from (a) real sampled particle contacts and (b) a pointer ray-vs-cylinder intersection uniform. Also fixed an azimuth bug — impact `u` used `atan2(z,x)` but `CylinderGeometry` UVs follow `x=sinθ, z=cosθ`, so glows previously landed at the wrong place on the cage. |
+| Labels flat HTML / raster, clipped, unsynced | Floor labels are now **SDF text in-scene**: a chamfer distance transform builds a signed-distance atlas per label; the shader reconstructs edges with `fwidth()`, does the RGB-split glitch by triple-sampling the field, and depth-blends into fog — same scene/post chain as the particles. Scramble remains locked to the morph spring (and the glitch offset resets cleanly on settle). |
+| UI crowding edges / colliding with the mesh | Camera framing is responsive: portrait FOV widens (≤58°) and distance fits the cage+labels bounding radius inside the middle ~60% of width (halo-to-floor span inside the vertical safe zone). DOM HUD edges use `padding-inline: clamp(16px, 4vw, 64px)` safe insets. |

@@ -29,7 +29,7 @@ a{color:inherit}
 
 /* ---------- HUD ---------- */
 .hud{position:absolute;z-index:10}
-.hud-top{top:clamp(16px,3.4vmin,34px);left:clamp(18px,4vmin,44px)}
+.hud-top{top:clamp(16px,3.4vmin,34px);left:0;right:0;padding-inline:clamp(16px,4vw,64px)}
 .wordmark{
   font-family:"Baloo 2","Avenir Next Rounded",system-ui,sans-serif;
   font-weight:800;font-size:clamp(28px,4.4vmin,44px);letter-spacing:.06em;line-height:1;
@@ -44,8 +44,8 @@ a{color:inherit}
   transform:translateY(-50%);transition:color .25s,opacity .25s;opacity:.85;
 }
 .hud-arrow svg{width:64px;height:12px;overflow:visible}
-.hud-arrow.left{left:clamp(6px,2.4vmin,28px)}
-.hud-arrow.right{right:clamp(6px,2.4vmin,28px)}
+.hud-arrow.left{left:clamp(16px,4vw,64px)}
+.hud-arrow.right{right:clamp(16px,4vw,64px)}
 .hud-arrow:hover{color:#fff;opacity:1}
 
 /* ---------- selector: bracket reticle on the floor ring ---------- */
@@ -58,7 +58,9 @@ a{color:inherit}
 .hud-selector:focus-within{
   position:fixed;left:50%;bottom:11%;width:auto;height:auto;overflow:visible;clip:auto;
   transform:translateX(-50%);display:flex;align-items:center;gap:24px;
-  background:rgba(10,14,20,.88);border:1px solid rgba(255,255,255,.35);padding:8px 14px;z-index:30;
+  background:rgba(10,14,20,.88);border:1px solid rgba(255,255,255,.35);
+  padding:8px clamp(14px,3vw,28px);max-width:calc(100vw - clamp(32px,8vw,128px));
+  flex-wrap:wrap;justify-content:center;z-index:30;
 }
 .sel-dim{
   font-size:clamp(11px,1.6vmin,14px);letter-spacing:.34em;text-transform:uppercase;
@@ -87,7 +89,7 @@ a{color:inherit}
 }
 
 /* ---------- sound toggle ---------- */
-.hud-bottom{left:clamp(18px,4vmin,44px);bottom:clamp(16px,3.2vmin,32px)}
+.hud-bottom{left:0;padding-inline-start:clamp(16px,4vw,64px);bottom:clamp(16px,3.2vmin,32px)}
 #soundBtn{
   display:inline-flex;align-items:center;gap:9px;
   font-size:10px;letter-spacing:.28em;color:rgba(255,255,255,.85);padding:6px 2px;
@@ -98,7 +100,7 @@ a{color:inherit}
 #soundBtn[aria-pressed="true"]{color:#fff}
 
 .hint{
-  right:clamp(18px,4vmin,44px);bottom:clamp(20px,3.6vmin,36px);z-index:10;
+  right:0;padding-inline-end:clamp(16px,4vw,64px);bottom:clamp(20px,3.6vmin,36px);z-index:10;
   font-size:9px;letter-spacing:.34em;color:rgba(255,255,255,.55);
   transition:opacity 1s ease;pointer-events:none;
 }

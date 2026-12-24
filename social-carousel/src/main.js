@@ -41,7 +41,7 @@ const loaderEl = document.getElementById('loader');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const FOG_COLOR = new THREE.Color(0xaeb8c4);
-const FOG_DENSITY = 0.058;
+const FOG_DENSITY = 0.045;
 
 /* ---------------- platforms ---------------- */
 const PLATFORMS = [
@@ -258,7 +258,7 @@ scene.fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.4;
 }
-const camera = new THREE.PerspectiveCamera(42, stage.clientWidth / stage.clientHeight, 0.1, 80);
+const camera = new THREE.PerspectiveCamera(42, stage.clientWidth / stage.clientHeight, 0.1, 160);
 camera.position.set(0, 2.05, 7.3);
 camera.lookAt(0, 0.22, 0);
 
@@ -266,24 +266,59 @@ scene.add(new THREE.AmbientLight(0xdfe8f2, 0.55));
 const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
 keyLight.position.set(0.5, 6, 2.2); scene.add(keyLight);
 const rim = new THREE.PointLight(0xbfd4ff, 14, 20); rim.position.set(-4.5, 2.2, -3.5); scene.add(rim);
-const haloLight = new THREE.PointLight(0xffffff, 46, 18); haloLight.position.set(0, 3.1, 0.4); scene.add(haloLight);
+const haloLight = new THREE.PointLight(0xffffff, 40, 18); haloLight.position.set(0, 2.6, 0.4); scene.add(haloLight);
+const haloSpot = new THREE.SpotLight(0xf4f9ff, 75, 22, 0.78, 1.0, 1.6);
+haloSpot.position.set(0, 2.55, 0.25); haloSpot.target.position.set(0, -0.4, 0);
+scene.add(haloSpot, haloSpot.target);
 
-/* --- sky dome: vertical gradient dissolving into the fog colour --- */
+/* --- sky dome (v4): large inverted sphere, seamless 3D-noise gradient.
+   No UVs are used (noise is sampled from the 3D view direction), so there
+   is no texture seam at any azimuth — including the right screen edge.
+   The horizon band is locked exactly to the FogExp2 colour, so geometry
+   dissolves into the same tone before it can reach a world bound. --- */
 {
   const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(38, 32, 18),
+    new THREE.SphereGeometry(70, 64, 32),
     new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false,
-      vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { uFogColor: { value: FOG_COLOR } },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: /* glsl */`
-        varying vec3 vP;
+        uniform vec3 uFogColor;
+        varying vec3 vDir;
+        float hash3(vec3 p){
+          p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
+          p *= 17.0;
+          return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+        }
+        float vnoise(vec3 x){
+          vec3 i = floor(x); vec3 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(mix(hash3(i + vec3(0,0,0)), hash3(i + vec3(1,0,0)), f.x),
+                mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+            mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x),
+                mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+        }
+        float fbm(vec3 p){
+          float v = 0.0; float a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; }
+          return v;
+        }
         void main(){
-          float h = normalize(vP).y;
-          vec3 top = vec3(0.87, 0.90, 0.94);
-          vec3 mid = vec3(0.682, 0.722, 0.769);
-          vec3 bot = vec3(0.52, 0.56, 0.62);
-          vec3 col = mix(mid, top, smoothstep(0.02, 0.75, h));
-          col = mix(bot, col, smoothstep(-0.18, 0.10, h));
+          vec3 d = normalize(vDir);
+          float h = d.y;
+          vec3 top = vec3(0.865, 0.895, 0.935);
+          vec3 bot = vec3(0.50, 0.54, 0.60);
+          vec3 col = mix(uFogColor, top, smoothstep(0.015, 0.72, h));
+          col = mix(bot, col, smoothstep(-0.22, 0.015, h));
+          // subtle seamless atmosphere noise (radial gradient depth cue)
+          float n1 = fbm(d * 3.1 + vec3(0.0, h * 2.0, 0.0));
+          float n2 = fbm(d * 9.0 + vec3(7.3));
+          col += (n1 - 0.5) * 0.028 + (n2 - 0.5) * 0.014;
+          // lock the horizon band to the fog colour: no visible seam line
+          float band = exp(-abs(h - 0.01) * 7.0);
+          col = mix(col, uFogColor, band * 0.55);
           gl_FragColor = vec4(col, 1.0);
         }`,
     })
@@ -298,6 +333,26 @@ function radialTexture(size, draw) {
   draw(c.getContext('2d'), size);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+/* Radial fog fade (v4): melts floor/pedestal into the fog colour by
+   world-space radius — smoothstep(innerR, outerR, length(worldPos.xz)) —
+   so outer rings dissolve seamlessly instead of ending at a hard edge. */
+function radialFogFade(mat, innerR, outerR, strength = 1) {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRadialFogColor = { value: FOG_COLOR };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vRadialFade;')
+      .replace('#include <project_vertex>', 'vRadialFade = length((modelMatrix * vec4(transformed, 1.0)).xz);\n#include <project_vertex>');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vRadialFade;\nuniform vec3 uRadialFogColor;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          float radialFade = smoothstep(${innerR.toFixed(2)}, ${outerR.toFixed(2)}, vRadialFade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uRadialFogColor, radialFade * ${strength.toFixed(2)});
+        }`);
+  };
+  mat.customProgramCacheKey = () => `radial-fog-${innerR}-${outerR}-${strength}`;
+  return mat;
+}
 {
   const floorAlpha = radialTexture(512, (g, s) => {
     const gr = g.createRadialGradient(s/2, s/2, 10, s/2, s/2, s/2);
@@ -305,8 +360,8 @@ function radialTexture(size, draw) {
     g.fillStyle = gr; g.fillRect(0, 0, s, s);
   });
   const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(42, 64),
-    new THREE.MeshStandardMaterial({ color: 0x7d8794, roughness: 0.85, metalness: 0.08, alphaMap: floorAlpha, transparent: true })
+    new THREE.CircleGeometry(60, 72),
+    radialFogFade(new THREE.MeshStandardMaterial({ color: 0x828c99, roughness: 0.82, metalness: 0.04, alphaMap: floorAlpha, transparent: true }), 3.5, 15.0, 1.0)
   );
   floor.rotation.x = -Math.PI / 2; floor.position.y = -1.62; stageGroup.add(floor);
 }
@@ -326,18 +381,19 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
       g.fillRect(Math.random() * s, Math.random() * s, 1.6, 1.6);
     }
   });
-  const sideBase = new THREE.MeshStandardMaterial({ color: 0x66707e, metalness: 0.5, envMapIntensity: 0.55 });
-  const topMat = new THREE.MeshPhysicalMaterial({
-    map: plinthTopTex, color: 0xb9c2ce, roughness: 0.30, metalness: 0.05,
-    clearcoat: 0.55, clearcoatRoughness: 0.38, envMapIntensity: 0.75,
+  const sideBase = new THREE.MeshStandardMaterial({ color: 0x66707e, metalness: 0.22, envMapIntensity: 0.5 });
+  const topMat = radialFogFade(new THREE.MeshPhysicalMaterial({
+    map: plinthTopTex, color: 0xb9c2ce, roughness: 0.32, metalness: 0.04,
+    clearcoat: 0.5, clearcoatRoughness: 0.4, envMapIntensity: 0.7,
     roughnessMap: plinthTopTex, bumpMap: plinthTopTex, bumpScale: 0.04,
-  });
+  }), 1.45, 2.7, 0.55);
   const defs = [
     { r: 3.45, y: -1.56 }, { r: 2.85, y: -1.47 }, { r: 2.3, y: -1.38 }, { r: 1.82, y: -1.29 },
   ];
   defs.forEach((d, i) => {
     const sideMat = sideBase.clone();
     sideMat.roughness = i % 2 ? 0.30 : 0.52; // alternate satin / matte rings
+    radialFogFade(sideMat, 2.0, 5.8, 0.8);
     const m = new THREE.Mesh(
       new THREE.CylinderGeometry(d.r, d.r, 0.1, 72),
       i === defs.length - 1 ? [sideMat, topMat, sideMat] : sideMat
@@ -353,7 +409,7 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0.85 }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = -1.23; blob.renderOrder = 1; plinth.add(blob);
   // glossy rim catching the halo light (v3)
-  const rimMat = new THREE.MeshPhysicalMaterial({ color: 0xaab6c4, roughness: 0.24, metalness: 0.08, clearcoat: 0.7, clearcoatRoughness: 0.3, envMapIntensity: 0.9 });
+  const rimMat = radialFogFade(new THREE.MeshPhysicalMaterial({ color: 0xaab6c4, roughness: 0.24, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.3, envMapIntensity: 0.9 }), 1.7, 2.6, 0.45);
   const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.045, 14, 90), rimMat);
   rimTorus.rotation.x = Math.PI / 2; rimTorus.position.y = -1.26; plinth.add(rimTorus);
   // fog skirt melting the plinth base into the floor (v3)
@@ -375,56 +431,139 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
   const pool = new THREE.Mesh(new THREE.CircleGeometry(6.4, 48),
     new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false }));
   pool.rotation.x = -Math.PI / 2; pool.position.y = -1.605; pool.renderOrder = 1; plinth.add(pool);
-}
-/* overhead halo: HDR core + glow torus + flat additive glow disc */
-const halo = new THREE.Group(); halo.position.y = 2.92; stageGroup.add(halo);
-{
-  const coreMat = new THREE.MeshBasicMaterial(); coreMat.color.setRGB(3.2, 3.2, 3.2); // HDR > bloom threshold
-  const core = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.04, 16, 140), coreMat);
-  core.rotation.x = Math.PI / 2; halo.add(core);
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.22, 16, 140),
-    new THREE.MeshBasicMaterial({ color: 0xdfeaf5, transparent: true, opacity: 0.26, blending: THREE.AdditiveBlending, depthWrite: false }));
-  glow.rotation.x = Math.PI / 2; halo.add(glow);
-  const echo = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.018, 12, 120),
-    new THREE.MeshBasicMaterial({ color: 0xcfdce8, transparent: true, opacity: 0.5 }));
-  echo.rotation.x = Math.PI / 2; echo.position.y = -0.05; halo.add(echo);
-  const discTex = radialTexture(256, (g, s) => {
-    const gr = g.createRadialGradient(s/2, s/2, 2, s/2, s/2, s/2);
-    gr.addColorStop(0, 'rgba(255,255,255,.85)'); gr.addColorStop(0.45, 'rgba(230,240,250,.28)'); gr.addColorStop(1, 'rgba(230,240,250,0)');
-    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  // subtle planar sheen: a low-opacity mirrored halo glow on the floor (v4)
+  const sheenTex = radialTexture(256, (g, s2) => {
+    const gr = g.createRadialGradient(s2/2, s2/2, 4, s2/2, s2/2, s2/2);
+    gr.addColorStop(0, 'rgba(235,244,255,.85)'); gr.addColorStop(0.45, 'rgba(210,226,245,.28)'); gr.addColorStop(1, 'rgba(210,226,245,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
   });
-  const disc = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 9.2),
-    new THREE.MeshBasicMaterial({ map: discTex, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const sheen = new THREE.Mesh(new THREE.CircleGeometry(5.6, 48),
+    new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
+  sheen.rotation.x = -Math.PI / 2; sheen.position.y = -1.612; sheen.renderOrder = 1; plinth.add(sheen);
+  const haloReflection = new THREE.Mesh(new THREE.RingGeometry(3.65, 4.35, 72),
+    new THREE.MeshBasicMaterial({ color: 0xeaf3ff, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  haloReflection.rotation.x = -Math.PI / 2; haloReflection.position.y = -1.608; haloReflection.renderOrder = 1; plinth.add(haloReflection);
+}
+/* overhead halo (v4): elevated glowing ring acting as the key light.
+   Custom emissive shader — soft radial falloff from the ring centreline
+   plus a view-angle Fresnel term — with an HDR core that only the bloom
+   threshold (0.88) catches. Paired with a SpotLight from the same height
+   and the particles' top-down directional term, so the lighting is
+   motivated by a visible source. */
+const haloMats = [];
+function haloRingMaterial(radius, tube, intensity, opacity) {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      uIntensity: { value: intensity }, uOpacity: { value: opacity },
+      uRadius: { value: radius }, uTube: { value: tube }, uTime: { value: 0 },
+    },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      varying vec3 vNormalV; varying vec3 vViewDir; varying vec3 vLocal;
+      void main(){
+        vLocal = position;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormalV = normalize(normalMatrix * normal);
+        vViewDir = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uIntensity, uOpacity, uRadius, uTube, uTime;
+      varying vec3 vNormalV; varying vec3 vViewDir; varying vec3 vLocal;
+      void main(){
+        vec3 V = normalize(vViewDir);
+        vec3 N = normalize(vNormalV);
+        float fres = pow(1.0 - abs(dot(N, V)), 2.0);
+        float radial = abs(length(vLocal.xy) - uRadius) / max(uTube, 0.001);
+        float fall = exp(-radial * radial * 1.35);
+        float pulse = 1.0 + 0.05 * sin(uTime * 1.7);
+        float intensity = uIntensity * (0.72 + 0.7 * fres) * fall * pulse;
+        vec3 col = vec3(0.94, 0.98, 1.05) * intensity;
+        gl_FragColor = vec4(col, clamp(fall * uOpacity * (0.55 + 0.45 * fres), 0.0, 1.0));
+      }`,
+  });
+  haloMats.push(m);
+  return m;
+}
+const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
+{
+  const core = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.045, 18, 160), haloRingMaterial(2.05, 0.045, 3.6, 1.0));
+  core.rotation.x = Math.PI / 2; halo.add(core);
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.30, 18, 160), haloRingMaterial(2.05, 0.30, 0.9, 0.5));
+  glow.rotation.x = Math.PI / 2; halo.add(glow);
+  const echo = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.022, 12, 140), haloRingMaterial(1.58, 0.022, 0.6, 0.5));
+  echo.rotation.x = Math.PI / 2; echo.position.y = -0.05; halo.add(echo);
+  // soft radial glow disc in the ring plane (ring falloff + faint centre)
+  const discMat = new THREE.ShaderMaterial({
+    uniforms: { uOpacity: { value: 0.5 }, uRadius: { value: 2.05 }, uTime: { value: 0 } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: 'varying vec3 vLocal; void main(){ vLocal = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+    fragmentShader: /* glsl */`
+      uniform float uOpacity, uRadius, uTime;
+      varying vec3 vLocal;
+      void main(){
+        float r = length(vLocal.xy);
+        float ring = exp(-pow((r - uRadius) / 1.15, 2.0));
+        float centre = exp(-r * r * 0.55) * 0.22;
+        float pulse = 1.0 + 0.05 * sin(uTime * 1.7);
+        vec3 col = vec3(0.92, 0.97, 1.04) * 1.35 * pulse;
+        gl_FragColor = vec4(col, (ring * 0.55 + centre) * uOpacity);
+      }`,
+  });
+  haloMats.push(discMat);
+  const disc = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 9.2), discMat);
   disc.rotation.x = Math.PI / 2; disc.position.y = -0.08; halo.add(disc);
 }
 const cone = new THREE.Mesh(
-  new THREE.CylinderGeometry(2.55, 3.3, 4.6, 48, 1, true),
+  new THREE.CylinderGeometry(2.0, 3.1, 4.15, 64, 1, true),
   new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'varying vec2 vUv; void main(){ float a = pow(vUv.y, 1.9) * 0.17; gl_FragColor = vec4(vec3(0.92,0.97,1.0), a); }',
+    vertexShader: /* glsl */`
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main(){
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main(){
+        // fade at the silhouette so the cone never draws a hard edge
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.4);
+        float a = pow(vUv.y, 1.9) * 0.13 * edge;
+        gl_FragColor = vec4(vec3(0.92, 0.97, 1.0), a);
+      }`,
   })
 );
-cone.position.y = 0.78; stageGroup.add(cone);
-/* layered atmosphere cards: soft fog banks at increasing depth (v3) */
+cone.position.y = 0.44; stageGroup.add(cone);
+/* horizontal fog-depth rings (v4): radial bands lying on the floor at
+   increasing radii — atmospheric depth with no vertical plane edges. */
 {
-  const cardMat = (op) => new THREE.ShaderMaterial({
-    uniforms: { uOpacity: { value: op }, uFogColor: { value: FOG_COLOR } },
-    transparent: true, depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  const ringMat = (inner, outer, op) => new THREE.ShaderMaterial({
+    uniforms: {
+      uFogColor: { value: FOG_COLOR }, uOpacity: { value: op },
+      uInner: { value: inner }, uOuter: { value: outer },
+    },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: /* glsl */`
-      uniform float uOpacity; uniform vec3 uFogColor; varying vec2 vUv;
+      uniform vec3 uFogColor; uniform float uOpacity, uInner, uOuter;
+      varying vec3 vP;
       void main(){
-        float band = smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
-        float side = smoothstep(0.0, 0.30, vUv.x) * (1.0 - smoothstep(0.70, 1.0, vUv.x));
-        gl_FragColor = vec4(uFogColor, band * side * uOpacity);
+        float r = length(vP.xy);
+        float a = smoothstep(uInner, uInner + 1.4, r) * (1.0 - smoothstep(uOuter - 1.8, uOuter, r)) * uOpacity;
+        gl_FragColor = vec4(uFogColor, a);
       }`,
   });
-  [[34, 11, -6, 1.0, 0.10], [46, 14, -11, 1.4, 0.16], [58, 18, -17, 1.8, 0.22]].forEach(([w, h, z, y, op]) => {
-    const card = new THREE.Mesh(new THREE.PlaneGeometry(w, h), cardMat(op));
-    card.position.set(0, y, z); card.renderOrder = 0; stageGroup.add(card);
+  [[5.5, 10, 0.10, -1.585], [10, 17, 0.16, -1.59], [17, 28, 0.22, -1.595]].forEach(([inner, outer, op, y]) => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 72), ringMat(inner, outer, op));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = y; ring.renderOrder = 1;
+    stageGroup.add(ring);
   });
 }
+
 
 /* --- reactive collision cylinder (spider-web cage) --- */
 const CAGE_R = 1.58, CAGE_BOTTOM = -1.24, CAGE_H = 4.35;
@@ -432,6 +571,8 @@ const cageUniforms = {
   uImpPos: { value: new Float32Array(32) },   // 16 × (u,v)
   uImpStr: { value: new Float32Array(16) },
   uImpAge: { value: new Float32Array(16) },
+  uCursorPos: { value: new THREE.Vector2(0, 0) }, // pointer-ray contact (u, v)
+  uCursorStr: { value: 0 },
 };
 const cage = new THREE.Mesh(
   new THREE.CylinderGeometry(CAGE_R, CAGE_R, CAGE_H, 72, 20, true),
@@ -450,6 +591,7 @@ const cage = new THREE.Mesh(
       uniform float uImpPos[32];
       uniform float uImpStr[16];
       uniform float uImpAge[16];
+      uniform vec2 uCursorPos; uniform float uCursorStr;
       varying vec2 vUvC; varying vec3 vN; varying vec3 vV;
       void main(){
         vec2 g = abs(fract(vUvC * vec2(56.0, 24.0)) - 0.5);
@@ -465,8 +607,13 @@ const cage = new THREE.Mesh(
           float ring = 0.72 + 0.28 * sin(sqrt(d2) * 44.0 - uImpAge[i] * 9.0);
           glow += str * exp(-d2 * 70.0) * ring;
         }
-        float fres = pow(1.0 - abs(normalize(vN).z), 2.0);
-        float a = line * (0.035 + fres * 0.05) + glow * 0.85;
+        // pointer proximity: ray-vs-cylinder contact lights the web locally
+        float cdu = vUvC.x - uCursorPos.x;
+        cdu = cdu - floor(cdu + 0.5);
+        vec2 cdv = vec2(cdu * 3.1, (vUvC.y - uCursorPos.y) * 1.15);
+        float cursorGlow = uCursorStr * exp(-dot(cdv, cdv) * 60.0);
+        // base web opacity is 0.0 — alpha comes only from contact zones
+        float a = line * (glow * 1.1 + cursorGlow * 1.3) + glow * 0.55 + cursorGlow * 0.35;
         vec3 col = mix(vec3(0.82, 0.90, 0.98), vec3(0.95, 1.0, 1.05), clamp(glow * 1.6, 0.0, 1.0));
         gl_FragColor = vec4(col, a);
       }`,
@@ -488,6 +635,27 @@ function uploadImpacts(dt) {
     pos[i*2] = im.u; pos[i*2+1] = im.v; str[i] = im.str; age[i] = im.age;
   });
   cageUniforms.uImpPos.value = pos; cageUniforms.uImpStr.value = str; cageUniforms.uImpAge.value = age;
+}
+let cursorStrSmooth = 0;
+function updateCursorImpact(dt) {
+  const target = pointerSeen ? (dragging ? clamp(0.35 + stirTarget * 0.65, 0, 1) : 0.22) : 0;
+  cursorStrSmooth = lerp(cursorStrSmooth, target, 1 - Math.pow(0.001, dt));
+  cageUniforms.uCursorStr.value = cursorStrSmooth;
+  if (!pointerSeen || cursorStrSmooth < 0.01) return;
+  raycaster.setFromCamera(pointerNDC, camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  // ray vs. the vertical cage cylinder (axis = world Y through the stage origin)
+  const a = d.x * d.x + d.z * d.z, b = 2 * (o.x * d.x + o.z * d.z), c = o.x * o.x + o.z * o.z - CAGE_R * CAGE_R;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0 || a < 1e-6) return;
+  const sq = Math.sqrt(disc);
+  let t = (-b - sq) / (2 * a);
+  if (t < 0) t = (-b + sq) / (2 * a);
+  if (t < 0) return;
+  const px = o.x + d.x * t, py = o.y + d.y * t, pz = o.z + d.z * t;
+  if (py < CAGE_BOTTOM || py > CAGE_BOTTOM + CAGE_H) return;
+  const u = ((Math.atan2(px, pz) / (Math.PI * 2)) + 1) % 1; // CylinderGeometry UV: x=sinθ, z=cosθ
+  cageUniforms.uCursorPos.value.set(u, (py - CAGE_BOTTOM) / CAGE_H);
 }
 
 /* --- background plexus threads + drifting dust --- */
@@ -529,6 +697,7 @@ const pUniforms = {
   uRayO: { value: new THREE.Vector3(999, 999, 999) }, uRayD: { value: new THREE.Vector3(0, 0, 1) },
   uScale: { value: 1000 }, uSize: { value: 0.03 }, uOpacity: { value: 0 },
   uFogColor: { value: FOG_COLOR }, uFogDensity: { value: FOG_DENSITY },
+  uHaloLift: { value: 1 },
 };
 const pMat = new THREE.ShaderMaterial({
   uniforms: pUniforms, transparent: true, depthWrite: false,
@@ -539,6 +708,7 @@ const pMat = new THREE.ShaderMaterial({
     uniform vec3 uRayO, uRayD;
     varying float vShade, vGlow, vY, vAO, vDepth;
     varying vec3 vNormal;
+    varying vec3 vNormalW;
     vec3 curlish(vec3 p, float t){
       float n1 = sin(p.y * 1.7 + t * 1.35 + aSeed.x * 6.2831);
       float n2 = cos(p.z * 1.9 - t * 1.15 + aSeed.y * 6.2831);
@@ -577,6 +747,7 @@ const pMat = new THREE.ShaderMaterial({
       vec3 radN = normalize(vec3(pos.x, pos.y * 0.35, pos.z) + vec3(0.0001, 0.25, 0.0001));
       vec3 nLocal = normalize(mix(radN, sd, 0.45));
       vNormal = normalize(normalMatrix * nLocal);
+      vNormalW = normalize(mat3(modelMatrix) * nLocal);
       // AO approximation: darker toward the axis and the lower body
       float radialD = length(pos.xz);
       vAO = (0.66 + 0.34 * smoothstep(0.05, 0.95, radialD))
@@ -591,10 +762,11 @@ const pMat = new THREE.ShaderMaterial({
       gl_PointSize = uSize * (0.65 + aSeed.y * 0.8) * uScale / max(0.1, -mv.z);
     }`,
   fragmentShader: /* glsl */`
-    uniform float uOpacity, uFogDensity;
+    uniform float uOpacity, uFogDensity, uHaloLift;
     uniform vec3 uFogColor;
     varying float vShade, vGlow, vY, vAO, vDepth;
     varying vec3 vNormal;
+    varying vec3 vNormalW;
     void main(){
       float d = length(gl_PointCoord - 0.5);
       if (d > 0.5) discard;
@@ -603,11 +775,16 @@ const pMat = new THREE.ShaderMaterial({
       float diff = dot(normalize(vNormal), L);
       float wrap = clamp((diff + 0.65) / 1.45, 0.0, 1.0);
       float lum = clamp(wrap * 0.72 + vY * 0.38, 0.0, 1.0) * vAO * (0.90 + vShade * 0.18);
+      // halo key light: upward-facing particle surfaces catch the ring light
+      float upFacing = clamp(vNormalW.y * 0.5 + 0.5, 0.0, 1.0);
+      float topTerm = smoothstep(0.55, 0.98, upFacing);
+      lum = clamp(mix(lum, 1.05, topTerm * 0.38 * uHaloLift), 0.0, 1.15);
       vec3 shadow = vec3(0.30, 0.36, 0.46);
       vec3 mid = vec3(0.60, 0.67, 0.77);
       vec3 lite = vec3(0.93, 0.96, 1.0);
       vec3 col = mix(shadow, mid, smoothstep(0.02, 0.55, lum));
       col = mix(col, lite, smoothstep(0.52, 1.0, lum));
+      col += vec3(0.20, 0.23, 0.26) * pow(upFacing, 3.0) * uHaloLift;
       col = mix(col, vec3(0.85, 0.97, 1.02), clamp(vGlow, 0.0, 1.0) * 0.5);
       float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
       col = mix(col, uFogColor, fogF * 0.85);
@@ -628,37 +805,132 @@ composer.addPass(new OutputPass());
 
 /* ---------------- in-scene floor HUD (v3): labels + bracket on the plinth ----------------
    The selector lives IN the 3D scene on the plinth top (like the original):
-   canvas-texture labels ride a carousel arc, the bracket reticle tracks the
+   SDF-texture labels ride a carousel arc, the bracket reticle tracks the
    active label, and the current label scrambles in sync with the morph spring.
    MeshBasicMaterial with fog:true gives depth blending into the atmosphere. */
 const SCRAMBLE_CHARS = '!<>-_\\/[]{}=+*^?#01';
 let carouselFloat = 1, carouselFrom = 1, carouselTo = 1;
 const labelTextures = {}, labelMeshes = {};
+/* SDF text (v4): each label is rasterised once to a canvas, then a
+   two-pass chamfer distance transform converts glyph coverage into a
+   signed-distance field stored in a texture. The fragment shader
+   reconstructs crisp edges at any scale with fwidth(), applies the
+   RGB-split glitch by sampling the field at three offsets, and depth-
+   blends into the scene fog — the same scene layer and post chain as
+   the particles. This replaces the v3 raster canvas textures. */
+function computeSdf(srcCv, outCv) {
+  const w = srcCv.width, h = srcCv.height;
+  const sdata = srcCv.getContext('2d').getImageData(0, 0, w, h).data;
+  const inside = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) inside[i] = sdata[i * 4] > 110 ? 1 : 0;
+  const SQ2 = 1.41421, INF = 1e5;
+  function chamfer(toForeground) {
+    const dist = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) dist[i] = (toForeground ? inside[i] === 1 : inside[i] === 0) ? 0 : INF;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const idx = y * w + x; let d = dist[idx];
+      if (x > 0) d = Math.min(d, dist[idx - 1] + 1);
+      if (y > 0) {
+        d = Math.min(d, dist[idx - w] + 1);
+        if (x > 0) d = Math.min(d, dist[idx - w - 1] + SQ2);
+        if (x < w - 1) d = Math.min(d, dist[idx - w + 1] + SQ2);
+      }
+      dist[idx] = d;
+    }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+      const idx = y * w + x; let d = dist[idx];
+      if (x < w - 1) d = Math.min(d, dist[idx + 1] + 1);
+      if (y < h - 1) {
+        d = Math.min(d, dist[idx + w] + 1);
+        if (x < w - 1) d = Math.min(d, dist[idx + w + 1] + SQ2);
+        if (x > 0) d = Math.min(d, dist[idx + w - 1] + SQ2);
+      }
+      dist[idx] = d;
+    }
+    return dist;
+  }
+  const dToBg = chamfer(false); // distance to nearest background pixel
+  const dToFg = chamfer(true);  // distance to nearest foreground pixel
+  const octx = outCv.getContext('2d');
+  const out = octx.createImageData(w, h);
+  const od = out.data, RANGE = 13;
+  for (let i = 0; i < w * h; i++) {
+    const signed = inside[i] ? dToBg[i] : -dToFg[i];
+    const v = Math.round(clamp(0.5 + signed / RANGE, 0, 1) * 255);
+    od[i * 4] = v; od[i * 4 + 1] = v; od[i * 4 + 2] = v; od[i * 4 + 3] = 255;
+  }
+  octx.putImageData(out, 0, 0);
+}
+function sdfLabelMaterial(tex) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: tex }, uOpacity: { value: 1 }, uGlitch: { value: 0 },
+      uFogColor: { value: FOG_COLOR }, uFogDensity: { value: FOG_DENSITY },
+    },
+    transparent: true, depthWrite: false, fog: false,
+    vertexShader: /* glsl */`
+      varying vec2 vUv; varying float vDepth;
+      void main(){
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */`
+      uniform sampler2D uMap;
+      uniform float uOpacity, uGlitch, uFogDensity;
+      uniform vec3 uFogColor;
+      varying vec2 vUv; varying float vDepth;
+      float alphaAt(vec2 uv){
+        float sdf = texture2D(uMap, clamp(uv, 0.001, 0.999)).r;
+        float w = fwidth(sdf) * 0.9 + 0.004;
+        return smoothstep(0.5 - w, 0.5 + w, sdf);
+      }
+      void main(){
+        vec2 off = vec2(uGlitch * 0.014, 0.0);
+        float aR = alphaAt(vUv + off);
+        float aG = alphaAt(vUv);
+        float aB = alphaAt(vUv - off);
+        float a = max(max(aR, aG), aB);
+        if (a < 0.003) discard;
+        vec3 rgb = vec3(aR, aG, aB) / max(a, 0.0001);
+        float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
+        rgb = mix(rgb, uFogColor, clamp(fogF * 1.4, 0.0, 1.0));
+        gl_FragColor = vec4(rgb, a * uOpacity * (1.0 - fogF * 0.55));
+      }`,
+  });
+}
 function drawLabelText(id, text, p = 1, glitch = 0) {
   const rec = labelTextures[id]; if (!rec) return;
-  const g = rec.cv.getContext('2d');
-  g.clearRect(0, 0, 512, 128);
-  g.font = '500 54px "IBM Plex Mono", monospace';
-  try { g.letterSpacing = '10px'; } catch (e) { /* older canvas impls */ }
-  g.textAlign = 'center'; g.textBaseline = 'middle';
-  let txt = text;
+  const W = 512, H = 128;
+  const g = rec.src.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  g.font = '500 56px "IBM Plex Mono", monospace';
+  try { g.letterSpacing = '9px'; } catch (e) { /* older canvas impls */ }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+  let txt = text.toUpperCase();
   if (!REDUCED && p < 0.99) {
-    const done = Math.floor(p * text.length);
-    txt = text.slice(0, done) + text.slice(done).split('').map(ch =>
+    const done = Math.floor(p * txt.length);
+    txt = txt.slice(0, done) + txt.slice(done).split('').map(ch =>
       ch === ' ' ? ' ' : SCRAMBLE_CHARS[(Math.random() * SCRAMBLE_CHARS.length) | 0]).join('');
   }
-  const pass = (dx, col, al) => { g.globalAlpha = al; g.fillStyle = col; g.fillText(txt, 256 + dx, 68); };
-  if (glitch > 0.02) { pass(-3 * glitch, '#ff6a6a', 0.55 * glitch); pass(3 * glitch, '#5ab0ff', 0.55 * glitch); }
-  pass(0, '#ffffff', 1); g.globalAlpha = 1;
+  g.fillText(txt, 256, 68);
+  computeSdf(rec.src, rec.sdfCv);
   rec.tex.needsUpdate = true;
+  const mesh = labelMeshes[id];
+  if (mesh) mesh.material.uniforms.uGlitch.value = glitch;
 }
+
 PLATFORMS.forEach((pl) => {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128;
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
-  labelTextures[pl.id] = { cv, tex };
+  const src = document.createElement('canvas'); src.width = 512; src.height = 128;
+  const sdfCv = document.createElement('canvas'); sdfCv.width = 512; sdfCv.height = 128;
+  const tex = new THREE.CanvasTexture(sdfCv);
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4; // raw SDF field — no colour-space conversion
+  labelTextures[pl.id] = { src, sdfCv, tex };
   const mesh = new THREE.Mesh(
     new THREE.PlaneGeometry(1.5, 0.375),
-    new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: true })
+    sdfLabelMaterial(tex)
   );
   mesh.rotation.order = 'YXZ'; mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 5;
   plinth.add(mesh);
@@ -688,7 +960,7 @@ function updateFloorHud() {
     mesh.rotation.y = a;
     const sc = 1 + 0.14 * clamp(1 - ad, 0, 1);
     mesh.scale.set(sc, sc, 1);
-    mesh.material.opacity = clamp(1.12 - ad * 0.72, 0, 1);
+    mesh.material.uniforms.uOpacity.value = clamp(1.12 - ad * 0.72, 0, 1);
     mesh.visible = ad < 1.45;
   });
   const cd = carouselDelta(currentIdx), ca = cd * 0.62;
@@ -700,6 +972,9 @@ function updateFloorHud() {
   if (morphSpring.active) { // scramble locked to the morph timer
     const pp = clamp(morphSpring.x, 0, 1);
     drawLabelText(PLATFORMS[currentIdx].id, PLATFORMS[currentIdx].label, 1 - Math.pow(1 - pp, 3), Math.sin(Math.PI * pp));
+  } else {
+    const gu = labelMeshes[PLATFORMS[currentIdx].id].material.uniforms.uGlitch;
+    if (gu.value !== 0) gu.value = 0; // settle: no permanent RGB fringe
   }
 }
 
@@ -761,9 +1036,11 @@ function switchTo(idx, dir = 1, intensity = 1) {
     .to(pUniforms.uBurst, { value: 0, duration: REDUCED ? 0.3 : 1.25, ease: 'power2.inOut' });
   gsap.fromTo(plinth.position, { x: dir * 0.45 }, { x: 0, duration: 2.6, ease: 'power3.out', overwrite: 'auto' });
   gsap.fromTo(halo.scale, { x: 1, y: 1, z: 1 }, { x: 1.045, y: 1, z: 1.045, duration: 0.45, yoyo: true, repeat: 1, ease: 'power2.out' });
-  gsap.fromTo(haloLight, { intensity: 74 }, { intensity: 46, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
-  // burst hits around the cage as particles spray outward
-  for (let k = 0; k < 7; k++) spawnImpact(Math.random(), 0.32 + Math.random() * 0.4, 0.55 + Math.random() * 0.45);
+  gsap.fromTo(haloLight, { intensity: 68 }, { intensity: 40, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
+  gsap.fromTo(haloSpot, { intensity: 115 }, { intensity: 75, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
+  gsap.fromTo(pUniforms.uHaloLift, { value: 1.55 }, { value: 1, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
+  // cage hits during the burst are spawned from real sampled contacts
+  // in sampleCollisions() — the web only lights where particles arrive
   rotVel += dir * 0.55;
   AudioEngine.whoosh(intensity);
   renderSelector();
@@ -839,10 +1116,23 @@ function onResize() {
   if (!w || !h) return;
   renderer.setSize(w, h);
   composer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.position.z = camera.aspect < 0.9 ? 8.8 : 7.3;
-  camera.position.y = camera.aspect < 0.9 ? 2.3 : 2.05;
-  camera.lookAt(0, 0.22, 0);
+  const aspect = w / h;
+  camera.aspect = aspect;
+  // Responsive framing (v4): widen the FOV on portrait viewports and pull
+  // the camera back until the cage + floor labels (bounding radius 1.85)
+  // sit inside the middle ~60% of the frame width, with the halo-to-floor
+  // span kept inside the vertical safe zone too.
+  camera.fov = aspect < 0.6 ? 58 : aspect < 0.85 ? 52 : aspect < 1.15 ? 47 : 42;
+  const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const hTan = vTan * aspect;
+  const BOUND_R = 1.85, BOUND_TOP = 2.2;
+  const distW = BOUND_R / (0.62 * hTan);
+  const distH = BOUND_TOP / (0.92 * vTan);
+  const minDist = aspect < 0.9 ? 8.6 : 7.4;
+  const D = clamp(Math.max(minDist, distW, distH), minDist, 14);
+  const elev = 0.26, LOOK_Y = 0.32;
+  camera.position.set(0, LOOK_Y + Math.sin(elev) * D, Math.cos(elev) * D);
+  camera.lookAt(0, LOOK_Y, 0);
   camera.updateProjectionMatrix();
   const dbH = renderer.domElement.height;
   pUniforms.uScale.value = dbH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
@@ -865,9 +1155,9 @@ function sampleCollisions(dt) {
     const ly = lerp(curFromShape[j + 1], curToShape[j + 1], p);
     const wx = lx * cosY + lz * sinY, wz = -lx * sinY + lz * cosY;
     const r = Math.hypot(wx, wz);
-    if (r > CAGE_R * 0.86 && ly > -1.3 && ly < 2.9) {
-      const u = Math.atan2(wz, wx) / (Math.PI * 2) + 0.5;
-      spawnImpact(u, (ly - CAGE_BOTTOM) / CAGE_H, clamp((r - CAGE_R * 0.86) * 1.7, 0.25, 1));
+    if (r > CAGE_R * 0.92 && ly > -1.3 && ly < 2.9) {
+      const u = ((Math.atan2(wx, wz) / (Math.PI * 2)) + 1) % 1; // match CylinderGeometry UV (x=sinθ, z=cosθ)
+      spawnImpact(u, (ly - CAGE_BOTTOM) / CAGE_H, clamp((r - CAGE_R * 0.92) * 3.2, 0.25, 1));
       spawned++;
     }
   }
@@ -951,6 +1241,7 @@ function animate(now) {
 
   // collisions + audio follow
   sampleCollisions(dt);
+  updateCursorImpact(dt);
   const stirLevel = clamp(Math.abs(rotVel) * 0.35 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.3, 0, 1);
   AudioEngine.setStir(stirLevel * 0.12);
   AudioEngine.setBrightness(pUniforms.uBurst.value * 0.65 + stirLevel * 0.35);
@@ -960,7 +1251,8 @@ function animate(now) {
   plexus.position.y = Math.sin(now * 0.0003) * 0.08;
   dust.rotation.y += dt * 0.012;
   dust.position.y = Math.sin(now * 0.0002) * 0.12;
-  if (!gsap.isTweening(haloLight)) haloLight.intensity = 46 + Math.sin(now * 0.0011) * 3;
+  haloMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
+  if (!gsap.isTweening(haloLight)) haloLight.intensity = 40 + Math.sin(now * 0.0011) * 2.5;
 
   composer.render();
   if (firstFrame) { firstFrame = false; loaderEl.classList.add('done'); }
