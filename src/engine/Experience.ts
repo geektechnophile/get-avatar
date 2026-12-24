@@ -56,6 +56,9 @@ export class Experience {
   private scene = new THREE.Scene();
   private camera!: THREE.PerspectiveCamera;
   private rt!: THREE.WebGLRenderTarget;
+  private usePost = true;            // flipped off automatically if the RT/shader ever fail on this GPU
+  private framesRendered = 0;
+  private probeDone = false;
   private postScene = new THREE.Scene();
   private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private postMat = makePostMaterial();
@@ -922,10 +925,17 @@ export class Experience {
 
     this.placeLabels();
 
-    this.renderer.setRenderTarget(this.rt);
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.setRenderTarget(null);
-    this.renderer.render(this.postScene, this.postCam);
+    if (this.usePost) {
+      this.renderer.setRenderTarget(this.rt);
+      this.renderer.render(this.scene, this.camera);
+      this.probeFrame();
+      this.renderer.setRenderTarget(null);
+      if (this.usePost) this.renderer.render(this.postScene, this.postCam);
+      else this.renderer.render(this.scene, this.camera);       // probe caught a black post chain: draw direct
+    } else {
+      this.renderer.setRenderTarget(null);
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 
   private lastT = 0;
@@ -1054,9 +1064,49 @@ export class Experience {
     const maxTex = this.renderer.capabilities.maxTextureSize;
     const rtW = Math.min(Math.floor(w * this.pr), maxTex), rtH = Math.min(Math.floor(h * this.pr), maxTex);
     this.rt.setSize(rtW, rtH);
+    this.checkFramebuffer(rtW, rtH);
     (this.postMat.uniforms.uRes as THREE.IUniform).value.set(rtW, rtH);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** If the multisampled target is incomplete on this GPU, degrade samples, then bypass post entirely. */
+  private checkFramebuffer(w: number, h: number) {
+    const gl = this.renderer.getContext();
+    const test = () => {
+      this.renderer.setRenderTarget(this.rt);
+      const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+      this.renderer.setRenderTarget(null);
+      return ok;
+    };
+    if (test()) return;
+    if (this.rt.samples > 0) {
+      this.rt.samples = 0;
+      this.rt.dispose();
+      this.rt.setSize(w, h);
+      this.postMat.uniforms.tDiffuse.value = this.rt.texture;
+      if (test()) return;
+    }
+    this.usePost = false;
+  }
+
+  /** One-time output probe: renders the post pass into a tiny target and reads it back.
+   *  Catches shader-compile failures and dead framebuffers alike — if the post chain
+   *  outputs black on this GPU, the whole page switches to direct rendering. */
+  private probeFrame() {
+    if (this.probeDone || ++this.framesRendered < 45) return;
+    this.probeDone = true;
+    try {
+      const probe = new THREE.WebGLRenderTarget(64, 64);
+      this.renderer.setRenderTarget(probe);
+      this.renderer.render(this.postScene, this.postCam);
+      const buf = new Uint8Array(4);
+      this.renderer.readRenderTargetPixels(probe, 32, 32, 1, 1, buf);
+      this.renderer.setRenderTarget(null);
+      probe.dispose();
+      if ((buf[0] as number) + (buf[1] as number) + (buf[2] as number) === 0) this.usePost = false;
+    } catch { this.usePost = false; }
+    this.renderer.setRenderTarget(null);
   }
 
   dispose() {

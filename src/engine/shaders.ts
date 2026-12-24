@@ -26,6 +26,7 @@ uniform float uExposure;   // ACES exposure
 uniform vec2  uRes;
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
 
 void main(){
   vec2 uv = vUv;
@@ -75,7 +76,6 @@ void main(){
   col = mix(col, vec3(0.80, 0.86, 0.89), clamp(frostAmt, 0.0, 0.85));
 
   // ---- ACES filmic tone map (cinematic highlight rolloff on the ice glints) ----
-  vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
   col = aces(col * uExposure);
 
   // ---- vignette + gate the whole transition stack when idle ----
