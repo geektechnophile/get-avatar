@@ -9,7 +9,7 @@ Everything the figure is drawn from, and where the spec lands in code.
 | `assets/source/fit_me_mascot.png` (1664×2496) | The featureless fog body: shoulders, arms, curling tail, **no face**. The clean body master. Replaced 2026-12-24 with the user's upload (md5 `29d2b544…`, byte-identical to the file it replaced). | The mascot image. `master_albedo.png` below now holds these same bytes because that is the filename the pipeline reads for body painting; if you upload a new mascot, replace both (keep them in sync). |
 | `assets/source/master_albedo.png` (1664×2496) | Colour albedo read by the pipeline. Replaced 2026-12-24 with the user's `fit_me_mascot.png` upload (byte-identical to it, md5 `29d2b544…`), superseding the earlier *Master Albedo.png* variant (mean Δ≈2/255, same framing; still in git history at `c925f41`). | **The body/arm painting source**: `build_textures.py` (step 1) and `build_volume.py` (step 2) read it; the faced master below is only for the face texture and poster. Re-bake with `npm run assets` to bake it into the shipped KTX2. |
 | `assets/source/genie_face_master.png` (1024×1536, = repo-root `assets/Whimsical Blue Smoke Genie.png`) | The same body **with the original cartoon mascot face**: tall cyan oval eyes, arched brows, wide open smile. Superseded as the face reference by the beauty master below (kept for poster/body lineage). | `build_volume.py` paints the body/arms from it; `build_poster.py` makes the loading picture. `face_mesh.py` falls back to it only if the beauty master is absent. |
-| `assets/source/ice_genie_face_master.png` | **The Ice Genie master**: a friendly face formed only of ice elements — crystal shard eyes with glowing cores, faceted nose ridge, shard-teeth smile in frost vapor on matte black (see `docs/IGLOO_REVERSE_ENGINEERING.md`). The earlier human-beauty master was scrapped and deleted. | `tools/assets/face_mesh.py` prefers it for the face texture on the next `npm run assets` rebake (align it to the `X0,Y0,SZ` face square first); the live ice face is painted in `src/gl/face.ts` over the master-sheet traced geometry. |
+| `assets/source/steam_genie_face_master.png` | **The Steam Genie master**: a friendly face of billowing white water-steam fog with glowing vapor eyes and condensation droplets on matte black (see `docs/IGLOO_REVERSE_ENGINEERING.md`). The ice-genie master was superseded and deleted. | `tools/assets/face_mesh.py` prefers it for the face texture on the next `npm run assets` rebake (align it to the `X0,Y0,SZ` face square first); the live steam body/face are painted in `src/gl/smoke.ts` + `src/gl/face.ts` over the master-sheet traced geometry. |
 | `assets/source/turnaround.png` (1493×640) | Six-angle turnaround (0°, 45°, 90°, 135°, 180°, 270°) — spec block 06 below. | `build_volume.py` side paintings, so the figure reads from every side. |
 | `assets/source/view_back.png` | Back view painting. | `build_volume.py` back painting. |
 | `assets/source/depth.png` (= repo-root `assets/Depth Map.png`, byte-identical to the uploaded *Depth Map.png*) | Depth/relief map. | `build_volume.py` relief and arm placement in depth. |
@@ -49,7 +49,7 @@ script and summarised here by set:
   plus measured HeadAudio visemes, and gesture strokes landing on their words
   (`STROKE` in `presets.ts`).
 
-## Mascot eyes and mouth — the Ice Genie (ice elements only)
+## Mascot eyes and mouth — the Steam Genie (water steam fog)
 
 Superseding both the traced-cartoon presentation and the scrapped
 human-beauty build (`8162048`): the face is the master sheet's own traced
