@@ -90,3 +90,28 @@ Compared side-by-side with igloo.inc (see `../ux-screenshots/08–10`):
 | Cage grid statically visible | Base web alpha is now exactly 0. Alpha comes only from (a) real sampled particle contacts and (b) a pointer ray-vs-cylinder intersection uniform. Also fixed an azimuth bug — impact `u` used `atan2(z,x)` but `CylinderGeometry` UVs follow `x=sinθ, z=cosθ`, so glows previously landed at the wrong place on the cage. |
 | Labels flat HTML / raster, clipped, unsynced | Floor labels are now **SDF text in-scene**: a chamfer distance transform builds a signed-distance atlas per label; the shader reconstructs edges with `fwidth()`, does the RGB-split glitch by triple-sampling the field, and depth-blends into fog — same scene/post chain as the particles. Scramble remains locked to the morph spring (and the glitch offset resets cleanly on settle). |
 | UI crowding edges / colliding with the mesh | Camera framing is responsive: portrait FOV widens (≤58°) and distance fits the cage+labels bounding radius inside the middle ~60% of width (halo-to-floor span inside the vertical safe zone). DOM HUD edges use `padding-inline: clamp(16px, 4vw, 64px)` safe insets. |
+
+## v5 — halo/fog depth, living pedestal, fluid particles, node cage, SVG/gallery hardening
+
+1. **Halo & volumetric depth** — halo core/glow/disc strengthened (HDR ×5.2 core,
+   thicker tube); four animated FBM fog-bank layers drift behind the sculpture
+   (radial falloff → no edges) on top of `FogExp2(…, 0.045)`; snow motes now
+   fill the light cone volume (1,200 points).
+2. **7-ring pedestal** — nesting grew from 4 to 7 rings. Rings 2–5 carry a
+   vertex-stage ripple (`addPedestalRipple`, chained after the radial fog fade)
+   driven by a proximity uniform computed from sampled particle energy near
+   the base (+ burst/stir); rings 1, 6, 7 stay static.
+3. **Fluid particles** — the trig curl-ish hack became a true finite-difference
+   **curl noise** (divergence-free, coherent swirl); `uViscosity` widens the
+   per-particle stagger and curl strength; radial overshoot past the cage is
+   softly compressed so particles slide along the boundary and pile up;
+   spring damping ζ 1.05 → 0.98 (near-critical, less rigid).
+4. **Cage graph nodes** — web intersections now flare with the contact field
+   (`nodeMask`), impacts dissipate rapidly (`exp(-2.1·dt)`).
+5. **SVG / gallery hardening** — HUD icons get `getBBox()`-normalized viewBoxes
+   and `overflow:hidden` containers. The FitMe spec gallery
+   (`../assets/fitme_mascot_3d_reconstruction_spec.html`) got the same
+   treatment: per-card SVG viewBox normalization via `getBBox()`,
+   `aspect-ratio: 4/3` + `object-fit: contain` thumbnails, `overflow:hidden`
+   cards/lightbox, locked nowrap badge rows, and a graceful
+   "Preview unavailable" state instead of broken-image placeholder text.

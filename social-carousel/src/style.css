@@ -41,9 +41,9 @@ a{color:inherit}
 .hud-arrow{
   position:absolute;top:50%;z-index:10;width:72px;height:48px;
   display:grid;place-items:center;color:rgba(255,255,255,.85);
-  transform:translateY(-50%);transition:color .25s,opacity .25s;opacity:.85;
+  transform:translateY(-50%);transition:color .25s,opacity .25s;opacity:.85;overflow:hidden;
 }
-.hud-arrow svg{width:64px;height:12px;overflow:visible}
+.hud-arrow svg{width:64px;height:12px;max-width:100%;height:auto;overflow:hidden}
 .hud-arrow.left{left:clamp(16px,4vw,64px)}
 .hud-arrow.right{right:clamp(16px,4vw,64px)}
 .hud-arrow:hover{color:#fff;opacity:1}
@@ -95,7 +95,7 @@ a{color:inherit}
   font-size:10px;letter-spacing:.28em;color:rgba(255,255,255,.85);padding:6px 2px;
   border-bottom:1px solid transparent;transition:color .25s,border-color .25s;
 }
-#soundBtn svg{width:17px;height:17px}
+#soundBtn svg{width:17px;height:17px;overflow:hidden;flex:0 0 auto}
 #soundBtn:hover{color:#fff;border-color:rgba(255,255,255,.4)}
 #soundBtn[aria-pressed="true"]{color:#fff}
 

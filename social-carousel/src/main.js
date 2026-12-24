@@ -353,6 +353,24 @@ function radialFogFade(mat, innerR, outerR, strength = 1) {
   mat.customProgramCacheKey = () => `radial-fog-${innerR}-${outerR}-${strength}`;
   return mat;
 }
+/* Pedestal ripple (v5): vertex-stage wave chained after radialFogFade.
+   Rings 2–5 (indices 1–4) bob from a shared proximity uniform driven by
+   sampled particle energy near the base; rings 1, 6, 7 stay static. */
+const PED_UNIFORMS = { uPedTime: { value: 0 }, uPedProx: { value: 0 } };
+function addPedestalRipple(mat, amp, freq, phase) {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.onBeforeCompile = (shader) => {
+    if (prevCompile) prevCompile(shader);
+    shader.uniforms.uPedTime = PED_UNIFORMS.uPedTime;
+    shader.uniforms.uPedProx = PED_UNIFORMS.uPedProx;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uPedTime;\nuniform float uPedProx;')
+      .replace('#include <project_vertex>', `{\n  float pedR = length(position.xz);\n  float pedGate = smoothstep(0.15, 1.1, pedR);\n  transformed.y += sin(pedR * ${freq.toFixed(2)} - uPedTime * 3.4 + ${phase.toFixed(2)}) * ${amp.toFixed(4)} * uPedProx * pedGate;\n}\n#include <project_vertex>`);
+  };
+  mat.customProgramCacheKey = () => `ped-ripple-${amp}-${freq}-${phase}` + (prevKey ? '-' + prevKey() : '');
+  return mat;
+}
 {
   const floorAlpha = radialTexture(512, (g, s) => {
     const gr = g.createRadialGradient(s/2, s/2, 10, s/2, s/2, s/2);
@@ -387,13 +405,16 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     clearcoat: 0.5, clearcoatRoughness: 0.4, envMapIntensity: 0.7,
     roughnessMap: plinthTopTex, bumpMap: plinthTopTex, bumpScale: 0.04,
   }), 1.45, 2.7, 0.55);
+  // v5: hierarchy of 7 nested rings stepping up to the plinth top (y=-1.24)
   const defs = [
-    { r: 3.45, y: -1.56 }, { r: 2.85, y: -1.47 }, { r: 2.3, y: -1.38 }, { r: 1.82, y: -1.29 },
+    { r: 3.45, y: -1.560 }, { r: 3.12, y: -1.515 }, { r: 2.82, y: -1.470 }, { r: 2.54, y: -1.425 },
+    { r: 2.28, y: -1.380 }, { r: 2.04, y: -1.335 }, { r: 1.82, y: -1.290 },
   ];
   defs.forEach((d, i) => {
     const sideMat = sideBase.clone();
     sideMat.roughness = i % 2 ? 0.30 : 0.52; // alternate satin / matte rings
     radialFogFade(sideMat, 2.0, 5.8, 0.8);
+    if (i >= 1 && i <= 4) addPedestalRipple(sideMat, 0.020 + (i % 2) * 0.008, 6.5 - i * 0.7, i * 1.37); // rings 2–5 dynamic
     const m = new THREE.Mesh(
       new THREE.CylinderGeometry(d.r, d.r, 0.1, 72),
       i === defs.length - 1 ? [sideMat, topMat, sideMat] : sideMat
@@ -487,15 +508,15 @@ function haloRingMaterial(radius, tube, intensity, opacity) {
 }
 const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
 {
-  const core = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.045, 18, 160), haloRingMaterial(2.05, 0.045, 3.6, 1.0));
+  const core = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.065, 18, 160), haloRingMaterial(2.05, 0.065, 5.2, 1.0));
   core.rotation.x = Math.PI / 2; halo.add(core);
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.30, 18, 160), haloRingMaterial(2.05, 0.30, 0.9, 0.5));
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.30, 18, 160), haloRingMaterial(2.05, 0.30, 1.5, 0.62));
   glow.rotation.x = Math.PI / 2; halo.add(glow);
-  const echo = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.022, 12, 140), haloRingMaterial(1.58, 0.022, 0.6, 0.5));
+  const echo = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.022, 12, 140), haloRingMaterial(1.58, 0.022, 0.9, 0.55));
   echo.rotation.x = Math.PI / 2; echo.position.y = -0.05; halo.add(echo);
   // soft radial glow disc in the ring plane (ring falloff + faint centre)
   const discMat = new THREE.ShaderMaterial({
-    uniforms: { uOpacity: { value: 0.5 }, uRadius: { value: 2.05 }, uTime: { value: 0 } },
+    uniforms: { uOpacity: { value: 0.68 }, uRadius: { value: 2.05 }, uTime: { value: 0 } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: 'varying vec3 vLocal; void main(){ vLocal = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: /* glsl */`
@@ -506,7 +527,7 @@ const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
         float ring = exp(-pow((r - uRadius) / 1.15, 2.0));
         float centre = exp(-r * r * 0.55) * 0.22;
         float pulse = 1.0 + 0.05 * sin(uTime * 1.7);
-        vec3 col = vec3(0.92, 0.97, 1.04) * 1.35 * pulse;
+        vec3 col = vec3(0.92, 0.97, 1.04) * 1.7 * pulse;
         gl_FragColor = vec4(col, (ring * 0.55 + centre) * uOpacity);
       }`,
   });
@@ -565,6 +586,55 @@ cone.position.y = 0.44; stageGroup.add(cone);
 }
 
 
+/* volumetric fog banks (v5): large camera-facing planes with animated
+   FBM alpha behind the sculpture. Radial falloff takes alpha to zero at
+   every edge, so the layers add depth without ever drawing a seam.
+   They supplement (not replace) the FogExp2 atmosphere. */
+const fogBankMats = [];
+{
+  const bankMat = (op, seed) => {
+    const m = new THREE.ShaderMaterial({
+      uniforms: {
+        uFogColor: { value: FOG_COLOR }, uOpacity: { value: op },
+        uTime: { value: 0 }, uSeed: { value: seed },
+      },
+      transparent: true, depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: /* glsl */`
+        uniform vec3 uFogColor; uniform float uOpacity, uTime, uSeed;
+        varying vec2 vUv;
+        float hash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vnoise2(vec2 x){
+          vec2 i = floor(x); vec2 f = fract(x);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash2(i), hash2(i + vec2(1,0)), f.x),
+                     mix(hash2(i + vec2(0,1)), hash2(i + vec2(1,1)), f.x), f.y);
+        }
+        float fbm2(vec2 p){
+          float v = 0.0; float a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * vnoise2(p); p *= 2.07; a *= 0.5; }
+          return v;
+        }
+        void main(){
+          vec2 drift = vec2(uTime * 0.014, -uTime * 0.007);
+          float n = fbm2(vUv * vec2(3.0, 2.0) + vec2(uSeed) + drift);
+          float edge = smoothstep(0.0, 0.38, vUv.x) * (1.0 - smoothstep(0.62, 1.0, vUv.x))
+                     * smoothstep(0.0, 0.42, vUv.y) * (1.0 - smoothstep(0.58, 1.0, vUv.y));
+          float a = smoothstep(0.32, 0.85, n) * edge * uOpacity;
+          gl_FragColor = vec4(uFogColor, a);
+        }`,
+    });
+    fogBankMats.push(m);
+    return m;
+  };
+  [[16, 6, 0, 0.6, -5, 0.16, 1.7], [22, 8, -1, 0.2, -8, 0.20, 4.2],
+   [30, 11, 1, 0.9, -12, 0.26, 8.9], [12, 4, 2.5, -0.9, -3.5, 0.12, 2.3]].forEach(([w, h, x, y, z, op, seed]) => {
+    const bank = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bankMat(op, seed));
+    bank.position.set(x, y, z); bank.renderOrder = 0;
+    stageGroup.add(bank);
+  });
+}
+
 /* --- reactive collision cylinder (spider-web cage) --- */
 const CAGE_R = 1.58, CAGE_BOTTOM = -1.24, CAGE_H = 4.35;
 const cageUniforms = {
@@ -612,8 +682,13 @@ const cage = new THREE.Mesh(
         cdu = cdu - floor(cdu + 0.5);
         vec2 cdv = vec2(cdu * 3.1, (vUvC.y - uCursorPos.y) * 1.15);
         float cursorGlow = uCursorStr * exp(-dot(cdv, cdv) * 60.0);
+        // graph nodes at web intersections flare with the contact field
+        vec2 cellF = fract(vUvC * vec2(56.0, 24.0));
+        float nodeEdge = min(min(cellF.x, 1.0 - cellF.x), min(cellF.y, 1.0 - cellF.y));
+        float nodeMask = smoothstep(0.20, 0.04, nodeEdge);
+        float contact = glow + cursorGlow;
         // base web opacity is 0.0 — alpha comes only from contact zones
-        float a = line * (glow * 1.1 + cursorGlow * 1.3) + glow * 0.55 + cursorGlow * 0.35;
+        float a = line * (glow * 1.1 + cursorGlow * 1.3) + glow * 0.55 + cursorGlow * 0.35 + contact * nodeMask * 1.25;
         vec3 col = mix(vec3(0.82, 0.90, 0.98), vec3(0.95, 1.0, 1.05), clamp(glow * 1.6, 0.0, 1.0));
         gl_FragColor = vec4(col, a);
       }`,
@@ -631,7 +706,7 @@ function spawnImpact(u, v, str) {
 function uploadImpacts(dt) {
   const pos = new Float32Array(32), str = new Float32Array(16), age = new Float32Array(16);
   impacts.forEach((im, i) => {
-    im.age += dt; im.str *= Math.exp(-dt * 1.15);
+    im.age += dt; im.str *= Math.exp(-dt * 2.1); // rapid dissipation
     pos[i*2] = im.u; pos[i*2+1] = im.v; str[i] = im.str; age[i] = im.age;
   });
   cageUniforms.uImpPos.value = pos; cageUniforms.uImpStr.value = str; cageUniforms.uImpAge.value = age;
@@ -673,11 +748,14 @@ const plexus = (() => {
   scene.add(lines); return lines;
 })();
 const dust = (() => {
-  const n = 700, pos = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { pos[i*3] = (Math.random() - 0.5) * 12; pos[i*3+1] = -1.5 + Math.random() * 5; pos[i*3+2] = -4 + Math.random() * 7; }
+  const n = 1200, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const rr = Math.sqrt(Math.random()) * 3.4, aa = Math.random() * Math.PI * 2;
+    pos[i*3] = Math.cos(aa) * rr; pos[i*3+1] = -1.5 + Math.random() * 4.1; pos[i*3+2] = Math.sin(aa) * rr - 0.6;
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.035, transparent: true, opacity: 0.45, depthWrite: false }));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.055, transparent: true, opacity: 0.6, depthWrite: false }));
   scene.add(pts); return pts;
 })();
 
@@ -698,41 +776,67 @@ const pUniforms = {
   uScale: { value: 1000 }, uSize: { value: 0.03 }, uOpacity: { value: 0 },
   uFogColor: { value: FOG_COLOR }, uFogDensity: { value: FOG_DENSITY },
   uHaloLift: { value: 1 },
+  uViscosity: { value: 0.55 },
 };
 const pMat = new THREE.ShaderMaterial({
   uniforms: pUniforms, transparent: true, depthWrite: false,
   vertexShader: /* glsl */`
     attribute vec3 aTarget;
     attribute vec4 aSeed;
-    uniform float uTime, uMorph, uBurst, uStir, uScale, uSize;
+    uniform float uTime, uMorph, uBurst, uStir, uScale, uSize, uViscosity;
     uniform vec3 uRayO, uRayD;
     varying float vShade, vGlow, vY, vAO, vDepth;
     varying vec3 vNormal;
     varying vec3 vNormalW;
+    // true curl noise (v5): finite-difference curl of a trig vector field
+    // — divergence-free, so the flow swirls coherently like a liquid
+    // instead of pushing particles around independently.
+    vec3 curlField(vec3 p, float t){
+      vec3 sp = p * 1.35 + vec3(aSeed.x * 6.2831, aSeed.y * 6.2831, aSeed.z * 6.2831);
+      return vec3(
+        sin(sp.y * 1.4 + t * 1.25) + sin(sp.z * 1.9 - t * 0.9),
+        sin(sp.z * 1.2 - t * 1.05) + sin(sp.x * 1.6 + t * 0.75),
+        sin(sp.x * 1.8 + t * 0.85) + sin(sp.y * 1.1 - t * 1.15));
+    }
     vec3 curlish(vec3 p, float t){
-      float n1 = sin(p.y * 1.7 + t * 1.35 + aSeed.x * 6.2831);
-      float n2 = cos(p.z * 1.9 - t * 1.15 + aSeed.y * 6.2831);
-      float n3 = sin(p.x * 1.5 + t * 0.95 + aSeed.z * 6.2831);
-      vec3 f = vec3(n1, n2, n3);
-      return normalize(cross(vec3(0.02, 1.0, 0.15), f) + vec3(0.001));
+      float e = 0.14;
+      vec3 dx = curlField(p + vec3(e, 0.0, 0.0), t) - curlField(p - vec3(e, 0.0, 0.0), t);
+      vec3 dy = curlField(p + vec3(0.0, e, 0.0), t) - curlField(p - vec3(0.0, e, 0.0), t);
+      vec3 dz = curlField(p + vec3(0.0, 0.0, e), t) - curlField(p - vec3(0.0, 0.0, e), t);
+      vec3 c = vec3(dy.z - dz.y, dz.x - dx.z, dx.y - dy.x);
+      return normalize(c * 0.2 + vec3(0.001));
     }
     void main(){
       // per-particle staggered smootherstep: delayed springs, no straight shots
-      float t = clamp(uMorph * 1.32 - aSeed.x * 0.32, 0.0, 1.0);
+      float t = clamp(uMorph * (1.0 + uViscosity * 0.55) - aSeed.x * (0.22 + uViscosity * 0.38), 0.0, 1.0);
       float te = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
       vec3 pos = mix(position, aTarget, te);
       float morphCurve = sin(3.14159 * clamp(uMorph, 0.0, 1.0)); // peaks mid-flight
       // swirl around the vertical axis while transitioning
-      float ang = (uBurst * 1.7 + morphCurve * 0.9) * (aSeed.x - 0.35);
+      float ang = (uBurst * 2.3 + morphCurve * 1.35) * (aSeed.x - 0.35) * (0.75 + uViscosity * 0.5);
       float ca = cos(ang), sa = sin(ang);
       pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
       // curl-noise advection (mid-morph strongest) + burst spray
-      float curlAmt = uBurst * 0.5 + morphCurve * 0.20 + uStir * 0.10;
+      float curlAmt = (uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75);
       pos += curlish(pos, uTime) * curlAmt * (0.25 + aSeed.w * 0.55);
       vec3 dir = normalize(vec3(sin(aSeed.x*39.7), cos(aSeed.y*31.3), sin(aSeed.z*47.9)) + vec3(0.0001));
       vec3 radial = normalize(pos + vec3(0.0001, 0.35, 0.0001));
       float burstAmt = uBurst * (0.35 + aSeed.w * 0.85);
       pos += dir * burstAmt * 0.5 + radial * burstAmt * 0.38;
+      // viscous boundary compression (v5): radial overshoot past the cage
+      // is absorbed so particles slide tangentially along the boundary
+      // and pile up naturally instead of clipping through it.
+      {
+        float softLim = 1.58 * (1.0 - 0.10 * uViscosity);
+        float rrC = length(pos.xz);
+        if (rrC > softLim) {
+          float over = rrC - softLim;
+          float targetR = softLim + over * (0.38 - 0.16 * uViscosity);
+          pos.xz *= targetR / max(rrC, 0.0001);
+        }
+        float floorLim = -1.30;
+        if (pos.y < floorLim) pos.y = floorLim + (pos.y - floorLim) * 0.30;
+      }
       // radial stir from the pointer ray (closest point on the ray line)
       vec3 rel = pos - uRayO;
       float tt = clamp(dot(rel, uRayD), 0.0, 14.0);
@@ -753,7 +857,7 @@ const pMat = new THREE.ShaderMaterial({
       vAO = (0.66 + 0.34 * smoothstep(0.05, 0.95, radialD))
           * (0.80 + 0.20 * smoothstep(-1.2, 1.0, pos.y))
           * (0.92 + aSeed.w * 0.16);
-      vGlow = clamp(uBurst * (0.45 + aSeed.z * 0.75) + stirF * 1.5, 0.0, 1.3);
+      vGlow = clamp(uBurst * (0.45 + aSeed.z * 0.75) + stirF * 1.5 + morphCurve * 0.18 * (0.4 + aSeed.x * 0.6), 0.0, 1.3);
       vShade = aSeed.w;
       vY = clamp(pos.y * 0.45 + 0.5, 0.0, 1.0);
       vec4 mv = modelViewMatrix * vec4(pos, 1.0);
@@ -1005,11 +1109,25 @@ function setScrambleProgress(text, p) {
     ch === ' ' ? ' ' : SCRAMBLE[(Math.random() * SCRAMBLE.length) | 0]).join('');
 }
 
+/* SVG viewBox normalization (v5): trim each HUD icon's viewBox to its
+   actual geometry via getBBox() so strokes can never overflow their
+   button containers, whatever the source art's padding. */
+document.querySelectorAll('svg').forEach((svg) => {
+  try {
+    const b = svg.getBBox();
+    if (b && b.width > 0 && b.height > 0) {
+      const pad = 2;
+      svg.setAttribute('viewBox', `${(b.x - pad).toFixed(2)} ${(b.y - pad).toFixed(2)} ${(b.width + pad * 2).toFixed(2)} ${(b.height + pad * 2).toFixed(2)}`);
+      svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    }
+  } catch (e) { /* hidden icons have no box until shown */ }
+});
+
 /* ---------------- morph spring + switching ---------------- */
 // JS spring-integrated morph driver: stiffness k, damping ratio ζ=1.05
 // (slightly overdamped — decisive settle, no vertical overshoot column).
 const morphSpring = { x: 1, v: 0, active: false };
-const SPRING_K = 26, SPRING_C = 2 * 1.05 * Math.sqrt(26);
+const SPRING_K = 26, SPRING_C = 2 * 0.98 * Math.sqrt(26); // ζ 1.05 → 0.98: near-critical, less rigid settle
 let curFromShape = SHAPES.linkedin, curToShape = SHAPES.linkedin;
 let lastSwitchDir = 1, chimePlayed = false;
 function switchTo(idx, dir = 1, intensity = 1) {
@@ -1142,12 +1260,13 @@ new ResizeObserver(onResize).observe(stage);
 onResize();
 
 /* ---------------- collision sampling (CPU estimate) ---------------- */
+let pedestalProxTarget = 0, pedestalProx = 0;
 function sampleCollisions(dt) {
   const p = clamp(morphSpring.x, 0, 1);
   const expand = 1 + pUniforms.uBurst.value * 0.42;
   const stride = Math.max(1, Math.floor(COUNT / 1400));
   const cosY = Math.cos(sculpture.rotation.y), sinY = Math.sin(sculpture.rotation.y);
-  let spawned = 0;
+  let spawned = 0, nearEnergy = 0;
   for (let i = 0; i < COUNT && spawned < 3; i += stride) {
     const j = i * 3;
     const lx = lerp(curFromShape[j], curToShape[j], p) * expand;
@@ -1155,12 +1274,15 @@ function sampleCollisions(dt) {
     const ly = lerp(curFromShape[j + 1], curToShape[j + 1], p);
     const wx = lx * cosY + lz * sinY, wz = -lx * sinY + lz * cosY;
     const r = Math.hypot(wx, wz);
+    // particles loitering low and wide feed the pedestal ripple proximity
+    if (ly > -1.35 && ly < -0.05 && r > 0.9) nearEnergy += clamp((r - 0.9) * 0.45, 0, 0.6);
     if (r > CAGE_R * 0.92 && ly > -1.3 && ly < 2.9) {
       const u = ((Math.atan2(wx, wz) / (Math.PI * 2)) + 1) % 1; // match CylinderGeometry UV (x=sinθ, z=cosθ)
       spawnImpact(u, (ly - CAGE_BOTTOM) / CAGE_H, clamp((r - CAGE_R * 0.92) * 3.2, 0.25, 1));
       spawned++;
     }
   }
+  pedestalProxTarget = clamp(nearEnergy * 0.06 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.35, 0, 1);
   uploadImpacts(dt);
 }
 
@@ -1242,6 +1364,10 @@ function animate(now) {
   // collisions + audio follow
   sampleCollisions(dt);
   updateCursorImpact(dt);
+  // smooth the pedestal proximity feed (rings 2–5 ride this uniform)
+  pedestalProx = lerp(pedestalProx, pedestalProxTarget, 1 - Math.pow(0.002, dt));
+  PED_UNIFORMS.uPedProx.value = pedestalProx;
+  PED_UNIFORMS.uPedTime.value = now / 1000;
   const stirLevel = clamp(Math.abs(rotVel) * 0.35 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.3, 0, 1);
   AudioEngine.setStir(stirLevel * 0.12);
   AudioEngine.setBrightness(pUniforms.uBurst.value * 0.65 + stirLevel * 0.35);
@@ -1252,6 +1378,7 @@ function animate(now) {
   dust.rotation.y += dt * 0.012;
   dust.position.y = Math.sin(now * 0.0002) * 0.12;
   haloMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
+  fogBankMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
   if (!gsap.isTweening(haloLight)) haloLight.intensity = 40 + Math.sin(now * 0.0011) * 2.5;
 
   composer.render();
