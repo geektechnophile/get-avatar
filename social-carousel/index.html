@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Igloo Inc — Social</title>
+<meta name="description" content="The particle social carousel from igloo.inc: a penguin, an X and an M made of 45,000 GPU particles. Drag to rotate, swipe to morph.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%238f97a4'/%3E%3Cpath d='M10 48a22 20 0 0 1 44 0z' fill='none' stroke='white' stroke-width='4'/%3E%3Crect x='10' y='48' width='44' height='3' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<div id="app">
+  <div id="stage" aria-label="Interactive particle sculpture. Drag to rotate it, swipe or use the arrow keys to morph between the LinkedIn penguin, the X logo and the Medium M."></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <!-- HUD -->
+  <header class="hud hud-top">
+    <a class="wordmark" href="#" id="wordmark" aria-label="Igloo Inc">IGLOO</a>
+  </header>
+
+  <button class="hud-arrow left" id="arrowPrev" aria-label="Previous platform">
+    <svg viewBox="0 0 64 12" aria-hidden="true"><path d="M1 11 L11 1 M1 11 L24 11 M11 1 L24 1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+  </button>
+  <button class="hud-arrow right" id="arrowNext" aria-label="Next platform">
+    <svg viewBox="0 0 64 12" aria-hidden="true"><path d="M63 11 L53 1 M63 11 L40 11 M53 1 L40 1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+  </button>
+
+  <div class="hud hud-bottom">
+    <button id="soundBtn" aria-pressed="false">
+      <svg id="soundIconOff" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+      <svg id="soundIconOn" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+      <span id="soundLabel">Sound: Off</span>
+    </button>
+  </div>
+
+  <div class="hud hud-selector" role="group" aria-label="Choose a social platform">
+    <button class="sel-dim" id="selPrev" aria-label="Show previous platform"></button>
+    <a class="sel-current framed" id="selCurrent" href="#" target="_blank" rel="noopener" aria-label="Open Igloo on the current platform">
+      <span id="curLabel">LinkedIn</span><span class="c tl"></span><span class="c tr"></span><span class="c bl"></span><span class="c br"></span>
+    </a>
+    <button class="sel-dim" id="selNext" aria-label="Show next platform"></button>
+  </div>
+
+  <p class="hud hint" id="hint">DRAG TO ROTATE · SWIPE / ← → TO MORPH</p>
+  <p class="sr-only" aria-live="polite" id="announcer">Particle sculpture showing the LinkedIn penguin.</p>
+
+  <div id="loader" role="status"><span class="loader-word">IGLOO</span><span class="loader-dot"></span></div>
+  <p id="webglError" hidden>WebGL is not available in this browser, so the particle sculpture can't run. Try a recent Chrome, Edge, Firefox or Safari with hardware acceleration on.</p>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "igloo-social-carousel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Igloo Inc social-link particle carousel (screenshots 8-10): Three.js GPU particle morphs between Medium, X/Twitter and the LinkedIn penguin.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "gsap": "^3.13.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}
