@@ -137,14 +137,14 @@ export const skyMaterial = new THREE.ShaderMaterial({
     void main(){
       float h = clamp(vDir.y, -1.0, 1.0);
       vec3 horizon = vec3(0.880, 0.900, 0.910);
-      vec3 zenith  = vec3(0.640, 0.700, 0.740);
+      vec3 zenith  = vec3(0.715, 0.765, 0.795);
       vec3 below   = vec3(0.770, 0.800, 0.815);
       vec3 col = h > 0.0 ? mix(horizon, zenith, pow(h, 0.55)) : mix(horizon, below, pow(-h, 0.7));
       // drifting storm cloud deck, stronger overhead, thinning at the horizon
       vec2 cuv = vDir.xz / max(0.18 + abs(vDir.y), 0.18);
       float cloud = fbm(cuv * 1.15 + vec2(uTime * 0.016, uTime * 0.004));
       float deck = smoothstep(0.02, 0.45, h) * (1.0 - smoothstep(0.55, 0.95, h) * 0.4);
-      col = mix(col, vec3(0.560, 0.620, 0.665), smoothstep(0.42, 0.78, cloud) * deck * 0.65);
+      col = mix(col, vec3(0.640, 0.695, 0.730), smoothstep(0.42, 0.78, cloud) * deck * 0.42);
       col = mix(col, vec3(0.800, 0.835, 0.850), smoothstep(0.55, 0.25, cloud) * deck * 0.35);
       // diffuse overcast sun throat, upper-left like the reference key light
       vec3 sunDir = normalize(vec3(-0.45, 0.62, 0.35));
@@ -168,7 +168,7 @@ export const particleMaterial = new THREE.ShaderMaterial({
     uCursorStr: { value: 0 },
     uCentre: { value: new THREE.Vector3(0, 2.7, -66) },
     uPixelRatio: { value: 1 },
-    uSize: { value: 26.0 }
+    uSize: { value: 1.5 }
   },
   vertexShader: /* glsl */`
     attribute vec3 aTo;
@@ -210,7 +210,7 @@ export const particleMaterial = new THREE.ShaderMaterial({
       vec4 mv = modelViewMatrix * vec4(pos, 1.0);
       gl_Position = projectionMatrix * mv;
       float tw = 0.75 + 0.25 * sin(uTime * (2.0 + fract(aSeed*5.3)*3.0) + aSeed * 40.0);
-      gl_PointSize = uSize * uPixelRatio * tw * (140.0 / max(-mv.z, 1.0)) * (0.55 + mid*0.7);
+      gl_PointSize = uSize * uPixelRatio * tw * (30.0 / max(-mv.z, 1.0)) * (0.55 + mid*0.7);   // ~5-9px points at platform distance
     }`,
   fragmentShader: /* glsl */`
     varying float vSpeed;
@@ -267,7 +267,7 @@ export const snowMaterial = new THREE.ShaderMaterial({
     void main(){
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = clamp(aSize * uPR * (130.0 / max(-mv.z, 1.0)), 1.0, 9.0 * uPR);
+      gl_PointSize = clamp(aSize * uPR * (30.0 / max(-mv.z, 1.0)), 1.0, 8.0 * uPR);   // aSize≈flake radius: ~2-10px on screen
       vA = 0.35 + fract(aSeed * 7.31) * 0.65;
     }`,
   fragmentShader: /* glsl */`

@@ -256,24 +256,24 @@ export interface IglooBlock {
 export function iglooLayout(): IglooBlock[] {
   const blocks: IglooBlock[] = [];
   const rng = mulberry32(88);
-  const R = 3.15, rows = 5;
-  const entranceAz = 0.92;                                  // front-right, toward the hero camera
+  const R = 3.15, rows = 8;
+  const entranceAz = 0.55;                                  // exits frame-right, as in the reference
   const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   let idx = 0;
   for (let r = 0; r < rows; r++) {
     const el = 0.12 + (r / (rows - 1)) * (Math.PI / 2) * 0.92;
-    const ringR = R * Math.cos(el), y = R * Math.sin(el) * 0.86 + 0.18;
+    const ringR = R * Math.cos(el), y = R * Math.sin(el) * 1.0 + 0.05;
     const count = Math.max(5, Math.round((2 * Math.PI * ringR) / 1.02));
     const w = ((2 * Math.PI * ringR) / count) * 0.90;
     for (let i = 0; i < count; i++) {
       const az = (i / count) * Math.PI * 2 + (r % 2 ? Math.PI / count : 0);
       if (r <= 1 && Math.abs(angDiff(az, entranceAz)) < 0.40) continue;    // doorway gap
-      const pos = new THREE.Vector3(Math.cos(az) * ringR, y, Math.sin(az) * ringR);
+      const pos = new THREE.Vector3(Math.cos(az) * ringR, y + (rng() - 0.5) * 0.07, Math.sin(az) * ringR);
       const quat = new THREE.Quaternion()
-        .setFromEuler(new THREE.Euler(-el * 0.55, -az + Math.PI / 2, (rng() - 0.5) * 0.03));
+        .setFromEuler(new THREE.Euler(-el * 0.55 + (rng() - 0.5) * 0.07, -az + Math.PI / 2 + (rng() - 0.5) * 0.05, (rng() - 0.5) * 0.06));
       blocks.push({
         pos, quat,
-        scale: new THREE.Vector3(w * 0.92, 0.52, 0.88),
+        scale: new THREE.Vector3(w * (0.88 + rng() * 0.1), 0.5, 0.88),
         delay: r * 0.11 + rng() * 0.10,
         number: 10 + ((idx++ * 37) % 80)
       });
@@ -281,7 +281,7 @@ export function iglooLayout(): IglooBlock[] {
   }
   // cap stone
   blocks.push({
-    pos: new THREE.Vector3(0, R * 0.9 + 0.42, 0),
+    pos: new THREE.Vector3(0, R * 1.0 + 0.3, 0),
     quat: new THREE.Quaternion(), scale: new THREE.Vector3(1.05, 0.42, 1.05),
     delay: rows * 0.11 + 0.1, number: 64
   });

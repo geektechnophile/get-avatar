@@ -25,9 +25,9 @@ interface BlockRec { item: PortfolioItem; group: THREE.Group; inner: THREE.Group
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** The deterministic camera timeline — position/fov are a pure function of scroll progress. */
 const CAM_KEYS: CamKey[] = [
-  { p: 0.00, pos: V(3.4, 1.95, 9.4), look: V(0, 1.45, 0), fov: 53 },
-  { p: 0.06, pos: V(2.3, 1.65, 8.5), look: V(0, 1.45, 0), fov: 52 },
-  { p: 0.12, pos: V(1.45, 1.4, 6.9), look: V(0.6, 1.2, -0.6), fov: 55 },
+  { p: 0.00, pos: V(-3.1, 3.3, 10.6), look: V(-0.3, 1.55, 0), fov: 53 },
+  { p: 0.06, pos: V(-2.1, 2.8, 9.4), look: V(-0.2, 1.5, 0), fov: 52 },
+  { p: 0.12, pos: V(-1.1, 2.1, 7.4), look: V(0.5, 1.25, -0.6), fov: 55 },
   { p: 0.16, pos: V(1.25, 1.05, 3.4), look: V(0.9, 0.9, -2.2), fov: 61 },
   { p: 0.20, pos: V(0.4, 1.25, -6.5), look: V(-1.2, 0.8, -14), fov: 58 },
   { p: 0.30, pos: V(-5.2, 1.9, -11.2), look: V(-3.4, 0.9, -16), fov: 54 },
@@ -172,9 +172,9 @@ export class Experience {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(this.pr);
-    this.scene.fog = new THREE.Fog(0xc4d0d5, 13, 68);
+    this.scene.fog = new THREE.Fog(0xc9d4d9, 18, 96);
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 260);
-    this.camera.position.set(5.8, 2.7, 13.5);
+    this.camera.position.set(-5.4, 4.4, 15.5);
 
     await this.step(8, 'Compiling ice…');
     this.scene.add(new THREE.HemisphereLight(0xeaf2f5, 0x7e939e, 1.5));
@@ -255,7 +255,7 @@ export class Experience {
     const rockTex = makeSnowTexture(); rockTex.repeat.set(2, 2);
     const iceTex = makeIceSurfaceTexture();
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x8d9fa8, roughness: 0.94, metalness: 0, bumpMap: iceTex, bumpScale: 0.5, roughnessMap: iceTex
+      color: 0x76858f, roughness: 0.92, metalness: 0, bumpMap: iceTex, bumpScale: 0.5, roughnessMap: iceTex
     });
     this.heroMesh = new THREE.InstancedMesh(geo, mat, n);
     this.heroMesh.castShadow = true;
@@ -820,7 +820,7 @@ export class Experience {
       (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = ie * 0.95;
       this.heroEdgeMat.opacity = ie * 0.3;
     } else {
-      this.heroEdgeMat.opacity += ((this.chapter === 0 ? 0.10 : 0.04) - this.heroEdgeMat.opacity) * Math.min(1, dt * 3);   // seams are gaps of light, not wireframe
+      this.heroEdgeMat.opacity += ((this.chapter === 0 ? 0.26 : 0.08) - this.heroEdgeMat.opacity) * Math.min(1, dt * 3);   // bright seams: light in the gaps + rim-lit edges
       (this.wireDome.material as THREE.MeshBasicMaterial).opacity *= 0.9;
       this.iglooGlow.position.y = 0.1;
       // seam light breathes in the hero, flares as the scroll "wakes" the igloo near the dive
@@ -859,7 +859,7 @@ export class Experience {
     if (aspect < 1) { const ds = 1 + (1 - aspect) * 0.5; pos = look.clone().add(pos.sub(look).multiplyScalar(ds)); fov += 6; }
     if (!this.introDone) {                                        // dolly-in during the assembly
       const k = easeOut(this.introT);
-      pos.lerpVectors(V(5.8, 2.7, 13.5), pos, 0.25 + 0.75 * k);
+      pos.lerpVectors(V(-5.4, 4.4, 15.5), pos, 0.25 + 0.75 * k);
       fov += (1 - k) * 7;
     }
     if (this.detailId) {
