@@ -22,6 +22,7 @@ uniform float uIntro;      // 1 -> 0 over the opening
 uniform float uCut;        // diagonal cut line position (-10 = inactive)
 uniform float uCutAmt;     // envelope of the active cut
 uniform float uKick;       // scroll-velocity aberration envelope
+uniform float uExposure;   // ACES exposure
 uniform vec2  uRes;
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -73,6 +74,10 @@ void main(){
                  * (0.45 + 0.40 * frostN + 0.30 * fn);
   col = mix(col, vec3(0.80, 0.86, 0.89), clamp(frostAmt, 0.0, 0.85));
 
+  // ---- ACES filmic tone map (cinematic highlight rolloff on the ice glints) ----
+  vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+  col = aces(col * uExposure);
+
   // ---- vignette + gate the whole transition stack when idle ----
   float vig = 1.0 - smoothstep(0.45, 1.05, length(radial * vec2(1.0, 0.92))) * 0.28;
   col *= vig;
@@ -93,6 +98,7 @@ export function makePostMaterial(): THREE.ShaderMaterial {
       uCut: { value: -10 },
       uCutAmt: { value: 0 },
       uKick: { value: 0 },
+      uExposure: { value: 1.12 },
       uRes: { value: new THREE.Vector2(1, 1) }
     },
     depthTest: false,
@@ -116,16 +122,34 @@ export const skyMaterial = new THREE.ShaderMaterial({
   fragmentShader: /* glsl */`
     varying vec3 vDir;
     uniform float uTime;
+    float hash21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vnoise(vec2 p){
+      vec2 i = floor(p), f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash21(i), hash21(i + vec2(1,0)), u.x),
+                 mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,1)), u.x), u.y);
+    }
+    float fbm(vec2 p){
+      float v = 0.0, a = 0.55;
+      for(int k = 0; k < 4; k++){ v += a * vnoise(p); p = p * 2.03 + vec2(17.3, 9.1); a *= 0.5; }
+      return v;
+    }
     void main(){
       float h = clamp(vDir.y, -1.0, 1.0);
-      vec3 horizon = vec3(0.905, 0.925, 0.935);
-      vec3 zenith  = vec3(0.745, 0.795, 0.820);
-      vec3 below   = vec3(0.820, 0.850, 0.860);
-      vec3 col = h > 0.0 ? mix(horizon, zenith, pow(h, 0.62)) : mix(horizon, below, pow(-h, 0.7));
+      vec3 horizon = vec3(0.880, 0.900, 0.910);
+      vec3 zenith  = vec3(0.640, 0.700, 0.740);
+      vec3 below   = vec3(0.770, 0.800, 0.815);
+      vec3 col = h > 0.0 ? mix(horizon, zenith, pow(h, 0.55)) : mix(horizon, below, pow(-h, 0.7));
+      // drifting storm cloud deck, stronger overhead, thinning at the horizon
+      vec2 cuv = vDir.xz / max(0.18 + abs(vDir.y), 0.18);
+      float cloud = fbm(cuv * 1.15 + vec2(uTime * 0.016, uTime * 0.004));
+      float deck = smoothstep(0.02, 0.45, h) * (1.0 - smoothstep(0.55, 0.95, h) * 0.4);
+      col = mix(col, vec3(0.560, 0.620, 0.665), smoothstep(0.42, 0.78, cloud) * deck * 0.65);
+      col = mix(col, vec3(0.800, 0.835, 0.850), smoothstep(0.55, 0.25, cloud) * deck * 0.35);
       // diffuse overcast sun throat, upper-left like the reference key light
       vec3 sunDir = normalize(vec3(-0.45, 0.62, 0.35));
       float s = max(dot(vDir, sunDir), 0.0);
-      col += vec3(0.10, 0.10, 0.10) * pow(s, 5.0) + vec3(0.05) * pow(s, 24.0);
+      col += vec3(0.16, 0.16, 0.16) * pow(s, 5.0) + vec3(0.10) * pow(s, 28.0);
       gl_FragColor = vec4(col, 1.0);
     }`
 });
@@ -142,6 +166,7 @@ export const particleMaterial = new THREE.ShaderMaterial({
     uT: { value: 1 },               // morph progress 0..1 across all particles
     uCursor: { value: new THREE.Vector3(999, 999, 999) },
     uCursorStr: { value: 0 },
+    uCentre: { value: new THREE.Vector3(0, 2.7, -66) },
     uPixelRatio: { value: 1 },
     uSize: { value: 26.0 }
   },
@@ -150,6 +175,7 @@ export const particleMaterial = new THREE.ShaderMaterial({
     attribute float aSeed;
     uniform float uTime, uT, uCursorStr, uPixelRatio, uSize;
     uniform vec3 uCursor;
+    uniform vec3 uCentre;
     varying float vSpeed;
     varying float vSeed;
     vec3 curlish(vec3 p, float t, float s){
@@ -167,6 +193,11 @@ export const particleMaterial = new THREE.ShaderMaterial({
       vec3 pos = mix(position, aTo, e);
       float mid = sin(e * 3.14159);              // 1 at mid-morph: the glow the reference shows
       pos += curlish(pos, uTime, aSeed) * (0.05 + mid * 0.55);
+      // slow vortex around the formation centre (strongest mid-morph, breathing at idle)
+      vec2 rel = pos.xz - uCentre.xz;
+      float ang = mid * 0.85 + sin(uTime * 0.35 + aSeed * 6.28) * 0.045;
+      float ca2 = cos(ang), sa2 = sin(ang);
+      pos.xz = uCentre.xz + mat2(ca2, -sa2, sa2, ca2) * rel;
       // gentle idle rotation-breath around the formation centre handled by mesh rotation;
       // cursor repulsion (world -> model is identity: points live in world space)
       vec3 toP = pos - uCursor;
@@ -220,5 +251,31 @@ export const portalGlowMaterial = new THREE.ShaderMaterial({
       float a = (pow(core, 2.2) * 0.85 + rings * 0.10 * core) * uAmt;
       vec3 col = mix(vec3(0.55,0.78,0.92), vec3(1.0), pow(core, 3.0));
       gl_FragColor = vec4(col * a * 1.6, a);
+    }`
+});
+
+/** Snowfall points: per-flake size + seed; positions integrated by the CPU physics stepper. */
+export const snowMaterial = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  uniforms: { uPR: { value: 1 }, uTime: { value: 0 } },
+  vertexShader: /* glsl */`
+    attribute float aSize;
+    attribute float aSeed;
+    uniform float uPR;
+    varying float vA;
+    void main(){
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(aSize * uPR * (130.0 / max(-mv.z, 1.0)), 1.0, 9.0 * uPR);
+      vA = 0.35 + fract(aSeed * 7.31) * 0.65;
+    }`,
+  fragmentShader: /* glsl */`
+    varying float vA;
+    void main(){
+      float d = length(gl_PointCoord - 0.5);
+      float a = smoothstep(0.5, 0.08, d) * vA * 0.85;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(vec3(0.97, 0.99, 1.0), a);
     }`
 });

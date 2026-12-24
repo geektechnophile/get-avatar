@@ -63,7 +63,8 @@ export const PORTFOLIO: PortfolioItem[] = [
 export const PLATFORMS = [
   { id: 'x', label: 'X', href: 'https://x.com/IglooInc', shape: 'glyph-x' },
   { id: 'instagram', label: 'Instagram', href: 'https://www.instagram.com/pudgypenguins', shape: 'glyph-camera' },
-  { id: 'discord', label: 'Discord', href: 'https://discord.gg/pudgypenguins', shape: 'glyph-bubble' }
+  { id: 'discord', label: 'Discord', href: 'https://discord.gg/pudgypenguins', shape: 'glyph-bubble' },
+  { id: 'pudgy', label: 'Pudgy', href: 'https://www.pudgypenguins.com', shape: 'glyph-penguin' }
 ] as const;
 
 export const MANIFESTO =

@@ -5,32 +5,116 @@ import { fbm2, mulberry32, noise2 } from './noise';
 
 /* ============================== textures ============================== */
 
-export function makeSnowTexture(size = 512): THREE.CanvasTexture {
+let snowCanvas: HTMLCanvasElement | null = null;
+let iceCanvas: HTMLCanvasElement | null = null;
+
+/** Rocky snow albedo/bump, generated per-pixel from fbm fields: dark mineral crevices in the
+ *  noise valleys, bright frost on the ridges, sharp rock flecks — real colour variation, not flat white. */
+function buildSnowCanvas(size = 512): HTMLCanvasElement {
+  if (snowCanvas) return snowCanvas;
   const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d')!, rng = mulberry32(42);
-  g.fillStyle = '#9dadb4'; g.fillRect(0, 0, size, size);
-  // rocky snow: dark mineral speckle under bright frost flecks (the reference terrain is grey rock-snow, not white)
-  for (let i = 0; i < 5200; i++) {
-    const x = rng() * size, y = rng() * size, r = rng() * 3.2 + 0.5;
-    const dark = rng() < 0.62;
-    g.fillStyle = dark ? `rgba(${78 + rng() * 30 | 0},${94 + rng() * 26 | 0},${104 + rng() * 24 | 0},${0.35 + rng() * 0.45})`
-                       : `rgba(${225 + rng() * 25 | 0},${236 + rng() * 18 | 0},${240},${0.3 + rng() * 0.4})`;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(size, size);
+  const rng = mulberry32(42);
+  const flecks = new Set<string>();
+  for (let i = 0; i < 2600; i++) flecks.add(`${(rng() * size) | 0},${(rng() * size) | 0}`);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = fbm2(x * 0.02, y * 0.02, 4);                    // broad drifts
+      const m = fbm2(x * 0.11 + 40, y * 0.11, 3);               // rocky grain
+      const ridge = 1 - Math.abs(m * 2 - 1);                    // crevice lines where grain crosses mid
+      let v = 0.52 + (n - 0.5) * 0.5 + (m - 0.5) * 0.35 - Math.pow(1 - ridge, 3) * 0.22;
+      v = Math.min(1, Math.max(0.06, v));
+      const o = (y * size + x) * 4;
+      // grey-blue rock-snow ramp: shadowed valleys -> bright frost ridges
+      img.data[o] = 96 + v * 138; img.data[o + 1] = 112 + v * 132; img.data[o + 2] = 120 + v * 128; img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // sharp dark rock flecks + bright sparkle glints on top
+  for (const k of flecks) {
+    const [x, y] = k.split(',').map(Number);
+    g.fillStyle = Math.random() < 0.6 ? 'rgba(46,60,68,0.85)' : 'rgba(245,250,251,0.9)';
+    g.fillRect(x, y, 1.6, 1.2);
+  }
+  snowCanvas = c;
+  return c;
+}
+
+export function makeSnowTexture(size = 512): THREE.CanvasTexture {
+  const t = new THREE.CanvasTexture(buildSnowCanvas(size));
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+/** Ice surface (bump/roughness): cloudy depth patches, scratches, frost bloom, embedded fractures. */
+function buildIceCanvas(size = 512): HTMLCanvasElement {
+  if (iceCanvas) return iceCanvas;
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const n = fbm2(x * 0.03 + 90, y * 0.03, 4);
+      const fine = fbm2(x * 0.16, y * 0.16 + 30, 3);
+      const v = Math.min(1, Math.max(0, 0.25 + n * 0.65 + (fine - 0.5) * 0.3));
+      const o = (y * size + x) * 4;
+      img.data[o] = 120 + v * 120; img.data[o + 1] = 135 + v * 112; img.data[o + 2] = 145 + v * 105; img.data[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const rng = mulberry32(99);
+  g.lineWidth = 1;
+  for (let i = 0; i < 90; i++) {                                  // scratches
+    g.strokeStyle = rng() < 0.5 ? 'rgba(240,248,250,0.35)' : 'rgba(50,70,82,0.35)';
+    const x = rng() * size, y = rng() * size, a = rng() * Math.PI, l = 12 + rng() * 70;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+  for (let i = 0; i < 26; i++) {                                  // internal fracture stars
+    const x = rng() * size, y = rng() * size;
+    g.strokeStyle = 'rgba(235,246,250,0.5)';
+    for (let k = 0; k < 5; k++) {
+      const a = rng() * Math.PI * 2, l = 6 + rng() * 22;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+    }
+  }
+  iceCanvas = c;
+  return c;
+}
+
+export function makeIceSurfaceTexture(size = 512): THREE.CanvasTexture {
+  const t = new THREE.CanvasTexture(buildIceCanvas(size));
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Soft volumetric fog billboard texture: layered radial blobs with noisy alpha. */
+export function makeFogTexture(size = 256): THREE.CanvasTexture {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d')!;
+  const rng = mulberry32(2027);
+  g.clearRect(0, 0, size, size);
+  for (let i = 0; i < 46; i++) {
+    const x = size * 0.5 + (rng() - 0.5) * size * 0.75;
+    const y = size * 0.5 + (rng() - 0.5) * size * 0.4;
+    const r = 18 + rng() * 62;
+    const grd = g.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, `rgba(255,255,255,${0.05 + rng() * 0.09})`);
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
     g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   }
-  for (let i = 0; i < 60; i++) {                                   // wind-scoured drifts
-    const x = rng() * size, y = rng() * size, w = 30 + rng() * 110;
-    const grd = g.createRadialGradient(x, y, 0, x, y, w);
-    grd.addColorStop(0, 'rgba(70,88,98,0.20)'); grd.addColorStop(1, 'rgba(70,88,98,0)');
-    g.fillStyle = grd; g.beginPath(); g.arc(x, y, w, 0, 7); g.fill();
-  }
-  for (let i = 0; i < 240; i++) {                                  // sharp rock flecks
-    const x = rng() * size, y = rng() * size;
-    g.fillStyle = `rgba(52,66,74,${0.4 + rng() * 0.4})`;
-    g.fillRect(x, y, 1 + rng() * 3, 1 + rng() * 2);
-  }
+  // fade alpha at the sheet edges so planes never show a hard rectangle
+  const edge = g.createLinearGradient(0, 0, 0, size);
+  edge.addColorStop(0, 'rgba(0,0,0,1)'); edge.addColorStop(0.25, 'rgba(0,0,0,0)');
+  edge.addColorStop(0.75, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(0,0,0,1)');
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = edge; g.fillRect(0, 0, size, size);
+  g.globalCompositeOperation = 'source-over';
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10, 10);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
 
@@ -81,14 +165,29 @@ export function buildTerrain(): THREE.Mesh {
     const flat = Math.min(flatCentre, 1 - corridor * 0.85);
     let y = (fbm2(x * 0.045 + 7, z * 0.045 + 3, 4) - 0.42) * 3.4;
     y += (fbm2(x * 0.16, z * 0.16, 3) - 0.5) * 0.5;
+    const ridged = 1 - Math.abs(fbm2(x * 0.06 + 30, z * 0.06, 3) * 2 - 1);
+    y += Math.pow(ridged, 2) * 1.15 * flat;                       // rocky pressure ridges away from the stage
     y *= flat;
     // rise toward the far mountains
     y += THREE.MathUtils.smoothstep(-z, 18, 55) * 2.2 * fbm2(x * 0.05 + 20, z * 0.05, 3);
     pos.setY(i, y - 0.03);
   }
   geo.computeVertexNormals();
+  { // slope-based rock/snow vertex colour: dark rock on steeps and in creases, pale snow on flats
+    const nrm = geo.attributes.normal as THREE.BufferAttribute;
+    const cols = new Float32Array(pos.count * 3);
+    const snow = new THREE.Color(0xdde6e9), rock = new THREE.Color(0x76858d), tmp = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      const steep = THREE.MathUtils.clamp((0.82 - nrm.getY(i)) * 3.2, 0, 1);
+      const patch = fbm2(pos.getX(i) * 0.08 + 60, pos.getZ(i) * 0.08, 3);
+      const k = Math.min(1, steep * 0.85 + Math.max(0, patch - 0.62) * 1.6);
+      tmp.copy(snow).lerp(rock, k);
+      cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  }
   const tex = makeSnowTexture();
-  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.7, color: 0xd8dfe2, roughness: 1, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.8, color: 0xffffff, roughness: 1, metalness: 0, vertexColors: true });
   const m = new THREE.Mesh(geo, mat);
   m.position.set(0, 0, -18);
   return m;
@@ -98,7 +197,7 @@ export function buildMountains(): THREE.Group {
   const g = new THREE.Group();
   const rng = mulberry32(2024);
   const tex = makeSnowTexture(); tex.repeat.set(5, 2);
-  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.4, color: 0xc2ced3, roughness: 1 });
+  const mat = new THREE.MeshStandardMaterial({ map: tex, bumpMap: tex, bumpScale: 0.45, color: 0xffffff, roughness: 1, vertexColors: true });
   const peaks: [number, number, number, number][] = [
     [-17, -40, 19, 12], [-4, -46, 24, 16], [11, -43, 21, 13], [24, -38, 17, 10],
     [-28, -28, 15, 9], [29, -25, 14, 8], [-12, -35, 13, 8], [18, -32, 14, 9]
@@ -113,6 +212,17 @@ export function buildMountains(): THREE.Group {
       p.setY(i, vy + n * h * 0.16);
     }
     geo.computeVertexNormals();
+    {
+      const p2 = geo.attributes.position as THREE.BufferAttribute;
+      const cols = new Float32Array(p2.count * 3);
+      const low = new THREE.Color(0x8fa3ab), high = new THREE.Color(0xe2e9eb), tmp = new THREE.Color();
+      for (let i = 0; i < p2.count; i++) {
+        const k = THREE.MathUtils.clamp(p2.getY(i) / h + 0.5, 0, 1);
+        tmp.copy(low).lerp(high, Math.pow(k, 1.4));
+        cols[i * 3] = tmp.r; cols[i * 3 + 1] = tmp.g; cols[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, h / 2 - 1.6, z);
     mesh.rotation.y = rng() * Math.PI;
@@ -322,7 +432,8 @@ export function buildPortfolioBlock(item: PortfolioItem, seed: number): { group:
   const outer = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({
     color: 0x8ba2ae, roughness: 0.52, transmission: 0.62, thickness: 2.4, ior: 1.31,
     attenuationColor: new THREE.Color(0x5f7f8f), attenuationDistance: 1.4,
-    clearcoat: 0.25, flatShading: true
+    clearcoat: 0.25, flatShading: true,
+    bumpMap: makeIceSurfaceTexture(), bumpScale: 0.5
   }));
   outer.name = `block-${item.id}`;
   const inner = new THREE.Group();
@@ -355,17 +466,24 @@ export function portalLayout(count = 64): PortalFragment[] {
 
 export function buildPlatformDisc(): THREE.Group {
   const g = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.CylinderGeometry(7.2, 7.6, 0.42, 64),
+    new THREE.MeshStandardMaterial({ map: makeSnowTexture(), color: 0xaebbc1, roughness: 0.9 })
+  );
+  base.position.y = -0.05;
+  g.add(base);
   const disc = new THREE.Mesh(
     new THREE.CircleGeometry(7.2, 64),
-    new THREE.MeshStandardMaterial({ map: makeCrackTexture(), color: 0xe8f0f2, roughness: 0.55, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ map: makeCrackTexture(), color: 0xffffff, roughness: 0.42, metalness: 0.05 })
   );
   disc.rotation.x = -Math.PI / 2;
+  disc.position.y = 0.17;
   g.add(disc);
   const ringMat = new THREE.MeshBasicMaterial({ color: 0xbfe6f2, transparent: true, opacity: 0.75 });
   [4.4, 5.6, 6.9].forEach((r, i) => {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 6, 90), ringMat.clone());
     (ring.material as THREE.MeshBasicMaterial).opacity = 0.8 - i * 0.18;
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.03;
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.22;
     g.add(ring);
   });
   // broken arc shards on the disc edge
@@ -436,5 +554,23 @@ export function particleGlyphs(count: number): Float32Array[] {
     bub[filled * 3] = -1.7 + t * 0.9 + jit(0.1); bub[filled * 3 + 1] = -1.5 - t * 0.7 + 0.3 + jit(0.1); bub[filled * 3 + 2] = jit(0.15);
     filled++;
   }
-  return [x, cam, bub];
+  // 3 — particle penguin: filled body ellipse + head circle + side flippers + feet
+  const pen = new Float32Array(count * 3);
+  let pf = 0, pguard = 0;
+  const inEll = (px: number, py: number, cx: number, cy: number, rx: number, ry: number) =>
+    ((px - cx) * (px - cx)) / (rx * rx) + ((py - cy) * (py - cy)) / (ry * ry) < 1;
+  while (pf < count && pguard++ < count * 60) {
+    const px = jit(2.3), py = jit(2.5) - 0.2;
+    const body = inEll(px, py, 0, -0.55, 1.35, 1.55);
+    const head = inEll(px, py, 0, 1.25, 0.82, 0.82);
+    const flipL = inEll(px, py, -1.35, -0.35, 0.42, 1.05);
+    const flipR = inEll(px, py, 1.35, -0.35, 0.42, 1.05);
+    const footL = inEll(px, py, -0.55, -2.25, 0.55, 0.22);
+    const footR = inEll(px, py, 0.55, -2.25, 0.55, 0.22);
+    if (!(body || head || flipL || flipR || footL || footR)) continue;
+    pen[pf * 3] = px; pen[pf * 3 + 1] = py + 0.35; pen[pf * 3 + 2] = jit(0.16);
+    pf++;
+  }
+  while (pf < count) { pen[pf * 3] = jit(1.2); pen[pf * 3 + 1] = jit(1.4); pen[pf * 3 + 2] = 0; pf++; }
+  return [x, cam, bub, pen];
 }

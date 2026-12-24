@@ -139,3 +139,10 @@ First visual comparison (user screenshot of ours vs reference captures). Gaps fo
 Still knowingly approximate: opening duration/pacing, exact block counts, portal orientation
 (the reference's ring reads as a ground ring over the disc; ours is a vertical ring the camera
 passes through — flagged for the next visual pass), and all micro-timings from §1's teardown.
+
+### Addendum — physical realism pass (2026-12-24, user gap list)
+- **Cinematic pipeline**: ACES filmic tone mapping + exposure in the post shader (scene renders linear HDR into a float RT where supported), soft shadow-mapped sun over the hero, cold rim light, PMREM environment reflections generated from the procedural storm sky.
+- **PBR textures**: per-pixel fbm rock-snow albedo/bump (dark crevices, frost ridges, rock flecks), ice-surface bump/roughness (cloudy depth, scratches, fracture stars); slope-based rock/snow vertex colour on terrain; height-tinted smooth mountain ridges.
+- **Real snowfall physics**: per-flake terminal velocity ∝ cross-section (Stokes regime), exponential drag relaxation, gusting storm wind field with travelling turbulence, flutter; flakes fill the whole route volume in every scene.
+- **Atmosphere**: drifting billboard fog sheets at six depths + animated ground-mist layer + storm-cloud sky shader (drifting fbm deck) over scene fog.
+- **Foreground/midground inventory**: floating tumbling ice shards (130 instanced), terrain-rooted crystal clusters, portal ice teeth pointing inward, beveled platform disc with pulsing glow rings, plus a fourth particle glyph — a particle penguin — alongside X / Instagram / Discord.

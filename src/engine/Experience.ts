@@ -4,11 +4,11 @@ import { PORTFOLIO, PLATFORMS, type PortfolioItem } from '../data/portfolio';
 import { IglooAudio } from './audio';
 import {
   BOX_CORNERS, BOX_EDGES, buildCrystalCluster, buildMountains, buildPenguin, buildPlatformDisc,
-  buildPortfolioBlock, buildTerrain, iglooLayout, makeSnowTexture, particleGlyphs, portalLayout, updateEdgeLines,
+  buildPortfolioBlock, buildTerrain, iglooLayout, makeFogTexture, makeIceSurfaceTexture, makeSnowTexture, particleGlyphs, portalLayout, updateEdgeLines,
   type IglooBlock
 } from './builders';
 import { clamp01, easeInOut, easeOut, mulberry32, smoothstep } from './noise';
-import { makePostMaterial, particleMaterial, portalGlowMaterial, skyMaterial } from './shaders';
+import { makePostMaterial, particleMaterial, portalGlowMaterial, skyMaterial, snowMaterial } from './shaders';
 
 export interface ExperienceCallbacks {
   onLoad(pct: number, msg: string): void;
@@ -121,7 +121,15 @@ export class Experience {
   private cursorWorld = new THREE.Vector3(999, 999, 999);
   private cursorStr = 0;
   private snow!: THREE.Points;
-  private snowSpeed: Float32Array = new Float32Array(0);
+  private snowSpeed: Float32Array = new Float32Array(0);   // terminal velocity per flake (from its size)
+  private snowVel: Float32Array = new Float32Array(0);
+  private snowSeedArr: Float32Array = new Float32Array(0);
+  private fogPlanes: { mesh: THREE.Mesh; baseX: number; phase: number; mat: THREE.MeshBasicMaterial }[] = [];
+  private groundMistTex: THREE.Texture | null = null;
+  private shardMesh!: THREE.InstancedMesh;
+  private shardData: { pos: THREE.Vector3; axis: THREE.Vector3; speed: number; phase: number; scl: number }[] = [];
+  private portalSpikes!: THREE.InstancedMesh;
+  private ringMats: THREE.MeshBasicMaterial[] = [];
 
   /* pointer */
   private pointerNDC = new THREE.Vector2(0, 0);
@@ -157,27 +165,55 @@ export class Experience {
     this.prCap = Math.min(devicePixelRatio || 1, this.mobile ? 1.75 : 2);
     this.pr = this.prCap;
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.toneMapping = THREE.NoToneMapping;   // ACES happens in the post shader (scene renders linear into the RT)
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setPixelRatio(this.pr);
     this.scene.fog = new THREE.Fog(0xc4d0d5, 13, 68);
     this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 260);
     this.camera.position.set(5.8, 2.7, 13.5);
 
     await this.step(8, 'Compiling ice…');
-    this.scene.add(new THREE.HemisphereLight(0xeaf2f5, 0x8fa5ae, 1.05));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    this.scene.add(new THREE.HemisphereLight(0xeaf2f5, 0x7e939e, 1.5));
+    const sun = new THREE.DirectionalLight(0xffffff, 3.1);
     sun.position.set(-14, 22, 10);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(this.mobile ? 1024 : 2048, this.mobile ? 1024 : 2048);
+    sun.shadow.camera.left = -9; sun.shadow.camera.right = 9;
+    sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -9;
+    sun.shadow.camera.near = 4; sun.shadow.camera.far = 55;
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
+    this.scene.add(sun.target);
+    const rim = new THREE.DirectionalLight(0xa8c4de, 1.1);       // cold aurora rim from behind-right
+    rim.position.set(12, 7, -18);
+    this.scene.add(rim);
     const sky = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 16), skyMaterial);
     this.scene.add(sky);
+    { // image-based lighting from a tiny procedural storm-sky scene (real environment reflections on the ice)
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 16, 12), skyMaterial.clone()));
+      const gnd = new THREE.Mesh(new THREE.CircleGeometry(40, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.37, 0.40) }));
+      gnd.rotation.x = -Math.PI / 2; gnd.position.y = -3;
+      const sunBall = new THREE.Mesh(new THREE.SphereGeometry(4, 8, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5) }));
+      sunBall.position.set(-14, 20, 10);
+      envScene.add(gnd, sunBall);
+      this.scene.environment = pmrem.fromScene(envScene, 0.05).texture;
+      pmrem.dispose();
+    }
 
     await this.step(22, 'Raising mountains…');
-    this.scene.add(buildTerrain());
+    const terrain = buildTerrain();
+    terrain.receiveShadow = true;
+    this.scene.add(terrain);
     this.scene.add(buildMountains());
+    this.buildFogPlanes();
 
     await this.step(38, 'Growing crystals…');
     this.buildHero();
     this.buildSnow();
+    this.buildShards();
 
     await this.step(56, 'Freezing portfolio…');
     this.buildPortfolio();
@@ -189,6 +225,11 @@ export class Experience {
 
     await this.step(90, 'Seeding particles…');
     this.buildPost();
+    this.scene.traverse((o) => {                                  // tame IBL so the ice keeps its contrast
+      const mesh = o as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial | undefined;
+      if (mat && 'envMapIntensity' in mat) mat.envMapIntensity = 0.5;
+    });
     this.renderer.compile(this.scene, this.camera);
 
     await this.step(100, 'Ready');
@@ -209,10 +250,13 @@ export class Experience {
     const n = this.heroBlocks.length;
     const geo = new RoundedBoxGeometry(1, 1, 1, 3, 0.09);
     const rockTex = makeSnowTexture(); rockTex.repeat.set(2, 2);
+    const iceTex = makeIceSurfaceTexture();
     const mat = new THREE.MeshStandardMaterial({
-      color: 0x8d9fa8, roughness: 0.96, metalness: 0, bumpMap: rockTex, bumpScale: 0.55
+      color: 0x8d9fa8, roughness: 0.94, metalness: 0, bumpMap: iceTex, bumpScale: 0.5, roughnessMap: iceTex
     });
     this.heroMesh = new THREE.InstancedMesh(geo, mat, n);
+    this.heroMesh.castShadow = true;
+    this.heroMesh.receiveShadow = true;
     this.heroMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const col = new THREE.Color(1, 1, 1);
     for (let i = 0; i < n; i++) this.heroMesh.setColorAt(i, col);
@@ -268,29 +312,103 @@ export class Experience {
   }
 
   private buildSnow() {
-    const count = this.mobile ? 650 : 1400;
+    const count = this.mobile ? 1000 : 2400;
     const pos = new Float32Array(count * 3);
-    this.snowSpeed = new Float32Array(count);
+    const sizes = new Float32Array(count);
+    const seeds = new Float32Array(count);
+    this.snowSpeed = new Float32Array(count);       // terminal fall speed per flake
+    this.snowVel = new Float32Array(count * 3);
+    this.snowSeedArr = new Float32Array(count);
     const rng = mulberry32(606);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = (rng() - 0.5) * 34;
-      pos[i * 3 + 1] = rng() * 11;
-      pos[i * 3 + 2] = 10 - rng() * 55;
-      this.snowSpeed[i] = 0.35 + rng() * 0.8;
+      pos[i * 3] = (rng() - 0.5) * 44;
+      pos[i * 3 + 1] = rng() * 13;
+      pos[i * 3 + 2] = 14 - rng() * 88;                       // whole journey volume, every scene
+      const r = 0.35 + Math.pow(rng(), 1.6) * 1.5;            // flake radius distribution (mostly small)
+      sizes[i] = r;
+      // Stokes-regime terminal velocity grows with cross-section: big flakes fall faster
+      this.snowSpeed[i] = 0.55 + r * r * 1.15;
+      this.snowVel[i * 3] = 0; this.snowVel[i * 3 + 1] = -this.snowSpeed[i]; this.snowVel[i * 3 + 2] = 0;
+      seeds[i] = rng(); this.snowSeedArr[i] = seeds[i];
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
-    const c = document.createElement('canvas'); c.width = c.height = 32;
-    const g = c.getContext('2d')!;
-    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.5)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd; g.fillRect(0, 0, 32, 32);
-    this.snow = new THREE.Points(geo, new THREE.PointsMaterial({
-      map: new THREE.CanvasTexture(c), size: 0.11, transparent: true, depthWrite: false,
-      color: 0xffffff, opacity: 0.85, sizeAttenuation: true
-    }));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+    this.snow = new THREE.Points(geo, snowMaterial);
     this.snow.frustumCulled = false;
     this.scene.add(this.snow);
+  }
+
+  /** Drifting volumetric-feel fog sheets + a ground-mist layer. Billboarded soft planes at depth. */
+  private buildFogPlanes() {
+    const tex = makeFogTexture();
+    const defs: [number, number, number, number, number][] = [
+      // x, y, z, width, opacity
+      [-7, 3.2, -13, 30, 0.20], [8, 4.2, -22, 36, 0.16], [-5, 3.0, -33, 40, 0.20],
+      [6, 3.6, -44, 34, 0.17], [-3, 2.6, -56, 38, 0.19], [4, 2.4, -63, 30, 0.15]
+    ];
+    defs.forEach(([x, y, z, w, op], i) => {
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: op, depthWrite: false, color: 0xe6eef0, fog: false });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.36), mat);
+      mesh.position.set(x, y, z);
+      mesh.renderOrder = 5;
+      this.scene.add(mesh);
+      this.fogPlanes.push({ mesh, baseX: x, phase: i * 1.7, mat });
+    });
+    const mistTex = makeFogTexture(); mistTex.repeat.set(3, 2);
+    this.groundMistTex = mistTex;
+    const mist = new THREE.Mesh(
+      new THREE.PlaneGeometry(46, 30),
+      new THREE.MeshBasicMaterial({ map: mistTex, transparent: true, opacity: 0.20, depthWrite: false, color: 0xe8f0f2 })
+    );
+    mist.rotation.x = -Math.PI / 2;
+    mist.position.set(0, 0.5, -6);
+    mist.renderOrder = 4;
+    this.scene.add(mist);
+  }
+
+  /** Floating ice shards (foreground/midground depth) + crystal clusters rooted in the
+ *  terrain and around the platform disc. */
+  private buildShards() {
+    const rng = mulberry32(1717);
+    const geo = new THREE.OctahedronGeometry(0.15, 0);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0xcfe2ea, roughness: 0.3, transmission: 0.55, thickness: 0.5, ior: 1.31,
+      emissive: new THREE.Color(0x1d3d4e), emissiveIntensity: 0.5, envMapIntensity: 0.8
+    });
+    const count = this.mobile ? 70 : 130;
+    this.shardMesh = new THREE.InstancedMesh(geo, mat, count);
+    this.shardMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.shardMesh.frustumCulled = false;
+    const zones: [THREE.Vector3, number][] = [
+      [V(0, 1.6, -6), 5], [V(-3.4, 1.2, -16), 4], [V(3.6, 1.0, -27), 4], [V(0, 1.4, -46), 5]
+    ];
+    for (let i = 0; i < count; i++) {
+      const [zc, spread] = zones[i % zones.length];
+      const pos = zc.clone().add(V((rng() - 0.5) * 2 * spread, (rng() - 0.5) * 3.4, (rng() - 0.5) * 6));
+      this.shardData.push({
+        pos,
+        axis: V(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
+        speed: 0.15 + rng() * 0.5,
+        phase: rng() * 6.28,
+        scl: 0.5 + rng() * 1.7
+      });
+    }
+    this.scene.add(this.shardMesh);
+    // rooted crystal clusters
+    const spots: [number, number, number, number][] = [
+      [-4.4, 0.1, 3.2, 0.8], [5.0, 0.1, 2.4, 0.65], [-3.2, 0.05, -8.5, 0.55], [4.2, 0.1, -19, 0.7],
+      [-4.8, 0.05, -24, 0.6], [3.0, 0.1, -41, 0.75], [-3.6, 0.05, -59, 0.9], [3.9, 0.08, -62, 0.8], [-5.4, 0.1, -5, 0.5]
+    ];
+    spots.forEach(([x, y, z, s], i) => {
+      const cl = buildCrystalCluster(400 + i * 37, 0.8, 1.4);
+      cl.position.set(x, y + 0.35 * s, z);
+      cl.scale.setScalar(s);
+      cl.rotation.y = rng() * 3;
+      cl.traverse(o => { const mm = o as THREE.Mesh; if (mm.isMesh) { mm.castShadow = true; mm.receiveShadow = true; } });
+      this.scene.add(cl);
+    });
   }
 
   private buildPortfolio() {
@@ -359,15 +477,23 @@ export class Experience {
     });
     this.portalMesh = new THREE.InstancedMesh(geo, mat, this.portalData.length);
     this.portalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const spikeGeo = new THREE.ConeGeometry(0.10, 0.85, 5);
+    spikeGeo.translate(0, -0.42, 0);
+    this.portalSpikes = new THREE.InstancedMesh(spikeGeo, mat, this.portalData.length);
+    this.portalSpikes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const glow = new THREE.Mesh(new THREE.CircleGeometry(4.0, 48), this.portalGlowMat);
     this.portalLight = new THREE.PointLight(0x9fd8ee, 0, 16, 1.8);
-    this.portalGroup.add(this.portalMesh, glow, this.portalLight);
+    this.portalGroup.add(this.portalMesh, this.portalSpikes, glow, this.portalLight);
     this.scene.add(this.portalGroup);
   }
 
   private buildPlatform() {
     this.platformGroup.position.set(0, 0, -66);
     this.platformGroup.add(buildPlatformDisc());
+    this.platformGroup.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry?.type === 'TorusGeometry') this.ringMats.push(mesh.material as THREE.MeshBasicMaterial);
+    });
     this.scene.add(this.platformGroup);
 
     const count = this.mobile ? 6500 : 15000;
@@ -397,7 +523,8 @@ export class Experience {
     const quad = new THREE.Mesh(tri, this.postMat);
     quad.frustumCulled = false;
     this.postScene.add(quad);
-    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4 });   // byte target: MSAA half-float framebuffers silently fail on some GPUs
+    const floatOk = !!this.renderer.extensions.get('EXT_color_buffer_float');
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4, type: floatOk ? THREE.HalfFloatType : THREE.UnsignedByteType });
     this.postMat.uniforms.tDiffuse.value = this.rt.texture;
   }
 
@@ -461,17 +588,77 @@ export class Experience {
     } else this.scanSet = [];
   }
 
+  /** Snowfall integration: each flake's velocity relaxes toward its terminal velocity
+ *  (∝ cross-section) under quadratic-ish drag, gets pushed by a gusting wind field
+ *  (slow storm swells + travelling turbulence), and flutters. Frame-rate independent. */
   private updateSnow(dt: number) {
     const attr = this.snow.geometry.attributes.position as THREE.BufferAttribute;
     const arr = attr.array as Float32Array;
-    const sway = this.reduced ? 0 : Math.sin(this.time * 0.7) * 0.002;
-    for (let i = 0; i < this.snowSpeed.length; i++) {
-      arr[i * 3 + 1] -= this.snowSpeed[i] * dt * (this.reduced ? 0.4 : 1);
-      arr[i * 3] += sway + dt * 0.12;
-      if (arr[i * 3 + 1] < 0) { arr[i * 3 + 1] = 10.5; arr[i * 3] = (Math.random() - 0.5) * 34; }
-      if (arr[i * 3] > 17) arr[i * 3] = -17;
+    const vel = this.snowVel, term = this.snowSpeed, seed = this.snowSeedArr;
+    const t = this.time;
+    const gust = this.reduced ? 0.45 : 0.75 + 0.55 * Math.sin(t * 0.13) + 0.35 * Math.sin(t * 0.047 + 2.1);
+    const windX = -1.5 * gust, windZ = 0.5 * gust;
+    const dragK = 1 - Math.exp(-dt * 1.7);
+    const n = term.length;
+    for (let i = 0; i < n; i++) {
+      const ix = i * 3, iy = ix + 1, iz = ix + 2;
+      const x = arr[ix], y = arr[iy], z = arr[iz];
+      const s = seed[i];
+      // wind field: base gust + travelling turbulence (curl-ish sin products)
+      const wx = windX + Math.sin(y * 0.7 + t * 1.25 + s * 31.0) * 0.45 + Math.sin(z * 0.45 - t * 0.6 + s * 12.0) * 0.3;
+      const wz = windZ + Math.cos(x * 0.55 + t * 0.9 + s * 23.0) * 0.35;
+      const flutter = Math.sin(t * (2.2 + s * 2.4) + s * 47.0) * 0.22;
+      const vyT = -term[i] * (this.reduced ? 0.55 : 1) + flutter * 0.25;
+      vel[ix] += (wx - vel[ix]) * dragK;
+      vel[iy] += (vyT - vel[iy]) * dragK * 1.4;
+      vel[iz] += (wz - vel[iz]) * dragK;
+      arr[ix] += vel[ix] * dt; arr[iy] += vel[iy] * dt; arr[iz] += vel[iz] * dt;
+      // respawn at the storm ceiling, recycle around the whole route volume
+      if (arr[iy] < -0.3) {
+        arr[iy] = 11.5 + Math.random() * 2;
+        arr[ix] = (Math.random() - 0.5) * 44;
+        arr[iz] = 14 - Math.random() * 88;
+        vel[ix] = vel[iz] = 0; vel[iy] = -term[i];
+      }
+      if (arr[ix] < -24) arr[ix] = 24; else if (arr[ix] > 24) arr[ix] = -24;
+      if (arr[iz] > 15) arr[iz] = -72; else if (arr[iz] < -74) arr[iz] = 14;
     }
     attr.needsUpdate = true;
+    const u = (snowMaterial.uniforms);
+    (u.uTime as THREE.IUniform).value = this.time;
+    (u.uPR as THREE.IUniform).value = this.pr;
+  }
+
+  /** Fog sheets: slow lateral drift + yaw billboarding toward the camera. */
+  private updateFogPlanes() {
+    for (const f of this.fogPlanes) {
+      f.mesh.position.x = f.baseX + Math.sin(this.time * 0.05 + f.phase) * 2.2;
+      f.mesh.rotation.y = Math.atan2(this.camera.position.x - f.mesh.position.x, this.camera.position.z - f.mesh.position.z);
+      f.mat.opacity = (0.13 + 0.07 * Math.sin(this.time * 0.11 + f.phase * 2.0)) * (f.phase > 6 ? 1 : 1.25);
+    }
+    if (this.groundMistTex) {
+      this.groundMistTex.offset.set(this.time * 0.004, this.time * 0.0016);
+    }
+    (skyMaterial.uniforms.uTime as THREE.IUniform).value = this.time;
+  }
+
+  /** Floating shards: slow tumble + bob, composed per frame (≤130 instances). */
+  private updateShards() {
+    if (!this.shardMesh) return;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < this.shardData.length; i++) {
+      const s = this.shardData[i];
+      const bob = this.reduced ? 0 : Math.sin(this.time * 0.5 + s.phase) * 0.22;
+      q.setFromAxisAngle(s.axis, this.time * s.speed + s.phase);
+      void up;
+      m.compose(
+        V(s.pos.x + Math.sin(this.time * 0.11 + s.phase * 2.0) * 0.35, s.pos.y + bob, s.pos.z),
+        q,
+        V(s.scl, s.scl * 2.1, s.scl * 0.75)
+      );
+      this.shardMesh.setMatrixAt(i, m);
+    }
+    this.shardMesh.instanceMatrix.needsUpdate = true;
   }
 
   private updatePortal(assembly: number) {
@@ -491,8 +678,18 @@ export class Experience {
         V(f.len * R * (0.85 + 0.15 * k), 1, 1)
       );
       this.portalMesh.setMatrixAt(i, m);
+      // inward ice tooth anchored at the fragment, growing as the ring assembles
+      const dirIn = V(-Math.cos(a), -Math.sin(a), 0);
+      const qs = new THREE.Quaternion().setFromUnitVectors(V(0, -1, 0), dirIn);
+      const ms = new THREE.Matrix4().compose(
+        V(Math.cos(a) * (r - 0.28), Math.sin(a) * (r - 0.28), (1 - k) * (i % 5 - 2) * 0.8),
+        qs,
+        V(1, 0.25 + 0.75 * k, 1)
+      );
+      this.portalSpikes.setMatrixAt(i, ms);
     }
     this.portalMesh.instanceMatrix.needsUpdate = true;
+    this.portalSpikes.instanceMatrix.needsUpdate = true;
     (this.portalGlowMat.uniforms as { uTime: THREE.IUniform }).uTime.value = this.time;
     (this.portalGlowMat.uniforms as { uAmt: THREE.IUniform }).uAmt.value = assembly * (0.55 + 0.45 * Math.sin(this.time * 1.4) * 0.5 + 0.225);
     this.portalLight.intensity = assembly * 40;
@@ -681,6 +878,9 @@ export class Experience {
 
     /* world animation */
     this.updateSnow(dt);
+    this.updateFogPlanes();
+    this.updateShards();
+    this.ringMats.forEach((m2, i) => { m2.opacity = (0.8 - i * 0.18) * (0.75 + 0.25 * Math.sin(this.time * 1.3 - i * 0.8)); });
     this.updateBlocks(dt);
     const assembly = smoothstep(0.56, 0.68, this.progressDist());
     this.updatePortal(assembly);
