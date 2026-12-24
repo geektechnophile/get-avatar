@@ -12,7 +12,7 @@ import { useUI } from '../state/ui';
 import { loadMaps, MODEL } from './assets';
 import { faceMaterial } from './face';
 import { Puffs } from './particles';
-import { createPost } from './post';
+import { createPost, introAmount, updateFx } from './post';
 import { BUDGET } from './renderer';
 import { GenieRig } from './rig';
 import { coreMaterial, shellMaterial, smoke } from './smoke';
@@ -36,11 +36,11 @@ export function Genie({ ctl }: { ctl: AvatarController }) {
     const ears = [-1, 1].map(s => { const e = new Mesh(new ConeGeometry(.030, .17, 6), mat); e.position.set(s * .125, .135, -.005); e.rotation.z = s * -1.15; e.name = 'EarShard'; e.frustumCulled = false; e.renderOrder = 2; head.add(e); return e; });
     return () => { for (const e of ears) { e.removeFromParent(); e.geometry.dispose(); } mat.dispose(); };
   }, [rig]);
-  useEffect(() => { smoke.appear.value = 0; useUI.getState().set({ stage: 'ready' }); }, [root]);
+  useEffect(() => { smoke.appear.value = 0; live.introAt = matchMedia('(prefers-reduced-motion: reduce)').matches ? performance.now() - 10000 : performance.now(); useUI.getState().set({ stage: 'ready' }); }, [root]);   // the Igloo opening starts the moment the figure exists
   // The bird's-eye order of a frame: engine decides, rig applies, compute moves the puffs, then everything is drawn once.
   useFrame((_, dt) => {
     const motion = MOTION[ctl.getView().settings.motion], f = ctl.update(dt, live.pointer); live.source = f.source; live.frame++;
-    rig.update(Math.min(dt, .1), f, motion, live.turn); smoke.appear.value = Math.min(1, smoke.appear.value + dt / 1.6); smoke.scatter.value += (live.scroll.scatter * (.35 + .65 * motion) - smoke.scatter.value) * (1 - Math.exp(-dt / .12)); puffs?.update(gl, dt * (.4 + .6 * motion));
+    rig.update(Math.min(dt, .1), f, motion, live.turn); smoke.appear.value = Math.min(1, smoke.appear.value + dt / 1.6); smoke.scatter.value += ((live.scroll.scatter + live.wake * .45) * (.35 + .65 * motion) - smoke.scatter.value) * (1 - Math.exp(-dt / .12));   // wake: the first-scroll scatter pulse puffs?.update(gl, dt * (.4 + .6 * motion));
     // far parts first: seen from the back the arms are drawn before the body
     for (const s of skins) { const b = MID[s.name]; if (b === undefined) continue; const at = V.setFromMatrixPosition(rig.bone(b).matrixWorld).sub(W.setFromMatrixPosition(rig.bone('Chest').matrixWorld)); s.renderOrder = at.dot(camera.position) > 0 ? .5 : -.5; }
   });
@@ -67,7 +67,7 @@ export function Rail({ ctl }: { ctl: AvatarController }) {
   useFrame(({ size }, dt) => {
     const s = live.scroll, v = ctl.getView(), k = v.settings.cameraMoves ? 1 - Math.exp(-dt / .16) : 1, tall = size.width / size.height < .9, near = v.conversation === 'listening' ? .1 : v.conversation === 'thinking' ? .04 : 0; now.near += (near * (v.settings.cameraMoves ? 1 : 0) - now.near) * (1 - Math.exp(-dt / .6));
     const fit = tall ? Math.max(1.12, .74 / (size.width / size.height)) : 1; now.az += (s.az - now.az) * k; now.el += (s.el - now.el) * k; now.dist += (s.dist * fit - now.dist) * k; now.y += (s.y - now.y) * k; now.side += ((tall ? 0 : s.side) - now.side) * k; now.up += ((tall ? .30 : 0.05) - now.up) * k;
-    const o = live.orbit; o.zoom = clampZoom(o.zoom); now.zoom += (o.zoom - now.zoom) * (1 - Math.exp(-dt / .18)); const d = now.dist * (1 - now.near) * now.zoom, a = (now.az + o.yaw) * Math.PI / 180, e = Math.max(-35, Math.min(50, now.el + o.pitch)) * Math.PI / 180;
+    const o = live.orbit; o.zoom = clampZoom(o.zoom); now.zoom += (o.zoom - now.zoom) * (1 - Math.exp(-dt / .18)); const ia = introAmount(), d = now.dist * (1 - now.near) * now.zoom * (1 + ia * .3), a = (now.az + o.yaw) * Math.PI / 180 + ia * .09, e = Math.max(-35, Math.min(50, now.el + o.pitch)) * Math.PI / 180;   // opening: slow push-in off a slight offset azimuth, resolving with the dome light
     // dragging spins the camera and lets it coast; a chosen side is approached smoothly
     if (o.goal !== null) { const w = 1 - Math.exp(-dt / .28); o.yaw += (o.goal - o.yaw) * w; o.pitch += (0 - o.pitch) * w; if (Math.abs(o.goal - o.yaw) < .05) { o.yaw = o.goal; o.goal = null; } } else if (!o.held) { o.yaw += o.speed * dt; o.speed *= Math.exp(-dt / .45); }
     o.yaw = turntableStep(o.yaw, dt, MOTION[v.settings.motion], o.held, o.goal);      // the constructor's cinematic 360° turntable; a drag or a glide pauses it
@@ -83,6 +83,6 @@ export function Rail({ ctl }: { ctl: AvatarController }) {
 /** Draws the frame through bloom, vignette and grain. Priority 1 hands rendering over from React Three Fiber. */
 export function Post() {
   const gl = useThree(s => s.gl) as unknown as WebGPURenderer, scene = useThree(s => s.scene) as unknown as Scene3, camera = useThree(s => s.camera) as unknown as PerspectiveCamera, tier = useUI(s => s.tier), pipe = useMemo(() => createPost(gl, scene, camera, BUDGET[tier].bloom), [gl, scene, camera, tier]);
-  useEffect(() => () => pipe.dispose(), [pipe]); useFrame(() => { pipe.render(); }, 1); return null;
+  useEffect(() => () => pipe.dispose(), [pipe]); useFrame((_, dt) => { updateFx(Math.min(dt, .1)); pipe.render(); }, 1); return null;
 }
 

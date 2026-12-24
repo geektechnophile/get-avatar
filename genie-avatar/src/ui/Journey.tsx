@@ -30,14 +30,23 @@ function IceBlock({ code, meta, children }: { code: string; meta: string; childr
  * 01 Exterior (hero over the snowfield) -> 02 Inside the ice (capability
  * blocks GENIE_CO_01..03) -> 03 Particle platform (dissolve, command,
  * footer link selector). The GSAP stops still scrub the whole route.
+ *
+ * Transitions are Igloo's, end to end: the diagonal ice-crack cut sweeps the
+ * WebGL frame (gl/post.ts fx.cut) while the DOM section tears in above it
+ * (RGB-split text settling, blur clearing); scroll velocity feeds the same
+ * shader's aberration; the first scroll out of the exterior fires the
+ * wake scatter. Reverse transitions run backwards on scroll up.
  */
 export function Journey({ s }: { s: Session }) {
   const root = useRef<HTMLDivElement>(null), smooth = useView(s.ctl, v => v.settings.cameraMoves), emotion = useView(s.ctl, v => v.emotion), started = useView(s.ctl, v => v.messages.length > 0), name = s.config.assistantName, demo = s.config.backend === 'hardcoded', set = useUI(u => u.set);
   useEffect(() => {
     gsap.registerPlugin(ScrollTrigger); const lenis = smooth ? new Lenis({ autoRaf: false, lerp: .1, anchors: true }) : null, tick = (t: number) => lenis?.raf(t * 1000); lenis?.on('scroll', ScrollTrigger.update); gsap.ticker.add(tick); gsap.ticker.lagSmoothing(0);
     const el = root.current!, parts = gsap.utils.toArray<HTMLElement>('section', el), ctx = gsap.context(() => {
-      Object.assign(live.scroll, STOPS[0]); const tl = gsap.timeline({ defaults: { ease: 'sine.inOut', duration: 1 }, scrollTrigger: { trigger: el, start: 'top top', end: 'bottom bottom', scrub: true, onUpdate: t => { live.scroll.progress = t.progress; } } }); STOPS.slice(1).forEach(p => tl.to(live.scroll, p));
-      parts.forEach((p, i) => { ScrollTrigger.create({ trigger: p, start: 'top 55%', end: 'bottom 55%', onToggle: t => { if (t.isActive) { set({ chapter: i }); live.orbit.auto = false; flyHome(); } } }); });
+      let woke = false, chap = 0;
+      const cutTo = (down: boolean) => { gsap.killTweensOf(live, 'cutT'); live.cutT = down ? 0 : 1; gsap.to(live, { cutT: down ? 1 : 0, duration: .95, ease: 'power2.inOut', onUpdate: () => { live.cutLine = -.2 + live.cutT * 1.55; }, onComplete: () => { live.cutLine = -2; } }); };   // diagonal crack sweep, bottom-up down / top-down up
+      const reveal = (sec: HTMLElement) => { const targets = sec.querySelectorAll('.copy,.iceblock,.platform,.scrollhint'); if (!targets.length) return; gsap.fromTo(targets, { y: 56, opacity: 0, filter: 'blur(7px)' }, { y: 0, opacity: 1, filter: 'blur(0px)', duration: .95, stagger: .1, ease: 'power3.out', overwrite: 'auto', clearProps: 'filter' }); sec.classList.remove('tearing'); void sec.offsetWidth; sec.classList.add('tearing'); gsap.delayedCall(.55, () => sec.classList.remove('tearing')); };   // DOM side of the cut: old section slides up/out, new one tears in and settles
+      Object.assign(live.scroll, STOPS[0]); const tl = gsap.timeline({ defaults: { ease: 'sine.inOut', duration: 1 }, scrollTrigger: { trigger: el, start: 'top top', end: 'bottom bottom', scrub: true, onUpdate: t => { live.scroll.progress = t.progress; live.kick = Math.max(live.kick, Math.min(1, Math.abs(t.getVelocity()) / 2400)); if (t.progress > .002 && !woke) { woke = true; gsap.fromTo(live, { wake: 1 }, { wake: 0, duration: 1.4, ease: 'power2.out', overwrite: 'auto' }); } if (t.progress < .0005) woke = false; } } }); STOPS.slice(1).forEach(p => tl.to(live.scroll, p));
+      parts.forEach((p, i) => { ScrollTrigger.create({ trigger: p, start: 'top 55%', end: 'bottom 55%', onToggle: t => { if (t.isActive) { set({ chapter: i }); live.orbit.auto = false; flyHome(); if (i !== chap) { chap = i; cutTo(t.direction > 0); } reveal(p); } } }); });
     }, el); return () => { ctx.revert(); gsap.ticker.remove(tick); lenis?.destroy(); };
   }, [smooth, set]);
   const say = (t: string) => <button key={t} className="chip" onClick={() => s.ctl.say(t)}>{t}</button>, talk = PROMPTS.filter(p => !p.move), moves = PROMPTS.filter(p => p.move);

@@ -8,5 +8,10 @@ export const live = {
   orbit: { yaw: 0, pitch: 0, speed: 0, held: false, goal: null as number | null, auto: false, zoom: 1 },
   /** How far the genie itself has turned toward the viewer. Radians. */
   turn: 0,
+  /** Igloo transitions (plain numbers, written by GSAP/DOM, read by the post pass):
+   *  introAt: ms timestamp the opening started (0 = not yet). kick: scroll-velocity
+   *  chromatic-aberration envelope, decays in the post pass. cutT/cutLine: the diagonal
+   *  ice-crack scene cut (cutLine -2 = inactive). wake: first-scroll scatter pulse. */
+  introAt: 0, kick: 0, cutT: 0, cutLine: -2, wake: 0,
   fps: 0, particles: 0, frame: 0, source: 'none', calls: 0, triangles: 0,
 };

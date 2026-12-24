@@ -49,6 +49,33 @@ describe('Igloo tonality tokens (core/igloo)', () => {
   });
 });
 
+describe('igloo transitions (gl/post + ui/Journey + ui/Opening)', () => {
+  it('the opening is Igloo\'s: loading mark, wire-mesh dome build, numbered scan points, dome light', () => {
+    const opening = readFileSync('src/ui/Opening.tsx', 'utf8');
+    for (const n of ['25', '29', '61', '63', '64']) expect(opening).toContain(`'${n}'`);
+    expect(opening).toContain('opening-mesh');
+    const css = readFileSync('src/app/globals.css', 'utf8');
+    expect(css).toContain('@keyframes drawLine');
+    expect(css).toContain('@keyframes glowPulse');
+    expect(css).toContain('html.booted .bar');                                 // chrome tears in as the dome lands
+    expect(css).toContain('@keyframes tearText');                              // DOM headings RGB-tear at every cut
+    expect(readFileSync('src/ui/App.tsx', 'utf8')).toContain('<Opening');
+  });
+  it('every scene cut is the diagonal ice-crack: shader band + DOM tear, both directions', () => {
+    const post = readFileSync('src/gl/post.ts', 'utf8');
+    expect(post).toContain('fx.cut');                                          // cut position uniform
+    expect(post).toContain('band');                                            // aberration concentrated at the crack edge
+    expect(post).toContain('colour.sample');                                   // RGB channels sampled apart
+    expect(post).toContain('fx.intro');                                        // opening tech-resolve in the same pass
+    const journey = readFileSync('src/ui/Journey.tsx', 'utf8');
+    expect(journey).toContain('cutTo');                                        // GSAP sweeps cutT 0->1 / 1->0
+    expect(journey).toContain('live.cutLine');
+    expect(journey).toContain('tearing');                                      // DOM settles as the cut passes
+    expect(journey).toContain('getVelocity()');                                // scroll speed feeds the aberration kick
+    expect(journey).toContain('wake');                                         // first-scroll wake scatter
+  });
+});
+
 describe('fog density (gl/smoke + gl/particles)', () => {
   it('the mascot fog is 50% denser than the original build, face excluded', () => {
     const smoke = readFileSync('src/gl/smoke.ts', 'utf8');

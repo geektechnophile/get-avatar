@@ -47,8 +47,11 @@ hairlines — `[ X ]`, `[IG]`, bracketed-corner frames.
 
 Deliberate non-copy: Igloo's all-text-in-WebGL costs accessibility (no
 screen-reader text, no find/selection). Genie keeps real DOM text and
-replicates the layout, palette and chrome instead; the crack-wipe composite
-is documented here as a future post pass rather than faked.
+replicates the layout, palette and chrome instead. The crack-wipe composite
+is replicated perceptually, not literally: Igloo composites two offscreen
+scene textures in a transition shader, we run one continuous scene and sweep
+the same cut through the post pass while the DOM section tears in above it
+(see §2.1).
 
 ## 2. The replica, scene by scene (`src/ui/Journey.tsx`, `src/app/globals.css`)
 
@@ -61,6 +64,35 @@ is documented here as a future post pass rather than faked.
 | Scene 1: igloo in snow | **Ice-Elemental Genie over snow terrain**: pale fog sky + two hazy mountain ridges + textured snowfield with frost sparkles (`Scene.tsx` `Air`, exact exterior replica) |
 | Scene 2: ventures in ice blocks | **GENIE_CO_01 Emotion / _02 Body / _03 Orbit** — capability panels frozen in frosted, corner-bracketed ice blocks with code + readout metas |
 | Scene 3: particle ring + link selector | Scatter chapter (`STOPS` scatter stop) + bracketed platform links `← [ Master Sheet ] [ Conversation ] [ Settings ] →` and the mono footline |
+
+### 2.1 Opening + transitions — Igloo's exact sequence (`src/ui/Opening.tsx`, `src/gl/post.ts`, `src/ui/Journey.tsx`)
+
+**Opening** (abeto: a real-time intro so the outdoor scene doesn't greet
+visitors before the brand's tech tone does):
+
+1. Blue-grey loading field, tiny progress mark in the middle (`Opening`
+   counts while the model loads; the poster sits under the field).
+2. Thin lines join into a wire mesh in mid-air outlining the structure —
+   here concentric dome arcs + radials over the figure, stroke-drawn.
+3. Scan points pop with numbers (`25 29 61 63 64`, as on Igloo's blocks),
+   leader-lined to the mesh.
+4. A dome of white light glows in the middle; the overlay frost-dissolves
+   while the WebGL frame finishes the same beat in-shader: pixel-blocks
+   resolve, tech-displacement cells stiffen into place, RGB fringes
+   collapse, frost retreats from the edges (`fx.intro`, 2.4 s). The camera
+   pushes in off a slight offset azimuth over the same window, and the
+   pinned chrome tears in staggered (wordmark → manifesto → sound → scroll
+   hint). The figure's own `smoke.appear` gather-in runs underneath.
+
+**Every scene transition** (Exterior ↔ Inside ↔ Platform, both directions):
+a diagonal ice-crack cut follows the change bottom→top (`fx.cut` band in
+the post pass), pixels at the crack split into RGB fringes and shift in
+tech blocks, a frost sheet lays down behind the edge, and the DOM side
+tears in above it — headings RGB-split and settle (`.tearing`), blocks
+rise through blur, the old section slides up out as the new one comes in.
+Scroll velocity feeds the same aberration (`live.kick`, from ScrollTrigger
+velocity), and the first scroll out of the exterior fires Igloo's wake
+scatter (`live.wake` → `smoke.scatter`) as the figure "wakes up".
 
 The scroll still scrubs one GSAP camera route through all three scenes
 (`STOPS` unchanged); when the camera is inside the ice, the blocks pass like
@@ -157,7 +189,11 @@ face/UI/smoke changes are all runtime code.
 - `3b920f4`/`d892675` — fog density +50%.
 - `87a0fd8`/`928fbf2` — whole body to water steam fog; master/poster
   matched to the animated figure.
-- This build — **exact Igloo replica**: light fog/mountain/snow exterior,
+- This build — **Igloo's opening + all transitions**: loading mark →
+  wire-mesh dome build with numbered scan points → dome light → frost
+  dissolve/tech-resolve; diagonal ice-crack cuts (shader band + DOM tear)
+  between all scenes both directions, velocity aberration, wake scatter.
+- Previous — **exact Igloo replica**: light fog/mountain/snow exterior,
   exact foreground chrome; Genie transformed into a burly, shirtless,
   pointy-eared ice-elemental (no beard, no gold cuffs, mist tail);
   steam material replaced by glacier ice. Everything else unchanged.

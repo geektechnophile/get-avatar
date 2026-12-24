@@ -3,7 +3,9 @@
    (reverse-engineered; see docs/IGLOO_REVERSE_ENGINEERING.md)
 
    Igloo page anatomy, replicated:
-     · matte-black void + frost glow background (the WebGL stage)
+     · light fog exterior background +/poster (the WebGL stage), with
+       Igloo's opening (loading mark -> wire mesh -> dome light) and its
+       diagonal ice-crack transitions between scenes (gl/post.ts)
      · wordmark top-left, "Manifesto" top-right  -> here: the
        assistant name and a [ Master Sheet ] anchor
      · sound toggle bottom-left, opt-in, labelled in mono
@@ -78,6 +80,49 @@ html.turning { cursor: grabbing; user-select: none; }
   letter-spacing: .22em; text-transform: uppercase;
 }
 @keyframes float { 50% { transform: translateY(-10px); } }
+
+/* ---------- Igloo opening: loading mark -> mesh -> dome light -> frost dissolve ---------- */
+.opening { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; transition: opacity .6s ease, filter .6s ease; }
+.opening[data-phase="3"] { opacity: 0; filter: blur(8px) brightness(1.3); }
+.opening img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.opening-field { position: absolute; inset: 0; background: linear-gradient(180deg, #bcc9ced9, #93a5add9); }
+.opening-glow { position: absolute; left: 50%; top: 44%; translate: -50% -50%; width: 46vmin; height: 46vmin; border-radius: 50%; background: radial-gradient(circle, #ffffffd9, transparent 65%); opacity: 0; filter: blur(6px); }
+.opening[data-phase="2"] .opening-glow, .opening[data-phase="3"] .opening-glow { animation: glowPulse 1s ease-out forwards; }
+@keyframes glowPulse { 0% { opacity: 0; transform: scale(.6); } 45% { opacity: .9; } 100% { opacity: .55; transform: scale(1.05); } }
+.opening-mesh { position: absolute; left: 50%; top: 44%; translate: -50% -50%; width: min(76vmin, 660px); height: auto; overflow: visible; }
+.opening-mesh path, .opening-mesh line { fill: none; stroke: #eef6f8; stroke-width: 1; opacity: .85; }
+.opening-mesh .draw { stroke-dasharray: 100; stroke-dashoffset: 100; }
+.opening[data-phase="1"] .draw, .opening[data-phase="2"] .draw, .opening[data-phase="3"] .draw { animation: drawLine 1.5s cubic-bezier(.6, 0, .2, 1) forwards; }
+@keyframes drawLine { to { stroke-dashoffset: 0; } }
+.opening-mesh .scanpt { opacity: 0; transform-box: fill-box; transform-origin: center; }
+.opening-mesh .scanpt circle { fill: #eef6f8; stroke: #22333b66; stroke-width: .6; }
+.opening-mesh .scanpt text { font-family: var(--mono); font-size: 13px; letter-spacing: .08em; fill: #22333b; }
+.opening[data-phase="2"] .scanpt, .opening[data-phase="3"] .scanpt { animation: scanPop .35s cubic-bezier(.2, .8, .3, 1.4) forwards; }
+@keyframes scanPop { 0% { opacity: 0; transform: scale(.4); } 70% { opacity: 1; transform: scale(1.25); } 100% { opacity: 1; transform: scale(1); } }
+.opening-mark { position: absolute; left: 50%; top: 57%; translate: -50% 0; font-family: var(--mono); font-size: .68rem; letter-spacing: .3em; color: #22333b; transition: opacity .4s ease; }
+.opening[data-phase="1"] .opening-mark, .opening[data-phase="2"] .opening-mark, .opening[data-phase="3"] .opening-mark { opacity: 0; }
+
+/* chrome tears in after the dome lands (wordmark -> manifesto -> sound -> scroll hint) */
+html:not(.booted) .bar, html:not(.booted) .soundtoggle { opacity: 0; }
+html.booted .bar { animation: bootIn 1s cubic-bezier(.2, .8, .2, 1) .95s both; }
+html.booted .soundtoggle { animation: bootIn .9s cubic-bezier(.2, .8, .2, 1) 1.35s both; }
+html.booted .scrollhint { animation: bootIn .9s cubic-bezier(.2, .8, .2, 1) 1.65s both; }
+@keyframes bootIn {
+  0% { opacity: 0; transform: translateY(10px); clip-path: inset(0 0 100% 0); text-shadow: 2px 0 #ff3b3b59, -2px 0 #3b82ff59; }
+  55% { opacity: 1; clip-path: inset(0 0 0 0); text-shadow: 3px 0 #ff3b3b4d, -3px 0 #3b82ff4d; }
+  75% { transform: translateY(0); text-shadow: 1px 0 #ff3b3b26, -1px 0 #3b82ff26; }
+  100% { opacity: 1; transform: none; clip-path: inset(0 0 0 0); text-shadow: none; }
+}
+
+/* DOM side of every scene cut: headings tear RGB-split, then settle (Journey adds .tearing) */
+.scene.tearing .eyebrow, .scene.tearing .icecode, .scene.tearing h1, .scene.tearing h2 { animation: tearText .5s steps(2, end) 1; }
+@keyframes tearText {
+  0% { transform: translateX(0); text-shadow: none; }
+  25% { transform: translateX(2px); text-shadow: 2px 0 #ff404055, -2px 0 #4080ff55; }
+  55% { transform: translateX(-3px); text-shadow: -3px 0 #ff404055, 3px 0 #4080ff55; }
+  80% { transform: translateX(1px); text-shadow: 1px 0 #ff404033, -1px 0 #4080ff33; }
+  100% { transform: none; text-shadow: none; }
+}
 .flatnote {
   position: fixed; z-index: 3; top: 4.5rem; left: 50%; translate: -50% 0;
   width: min(90%, 34rem); text-align: center; color: var(--soft);
