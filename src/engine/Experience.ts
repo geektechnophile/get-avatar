@@ -1,0 +1,825 @@
+import * as THREE from 'three';
+import { PORTFOLIO, PLATFORMS, type PortfolioItem } from '../data/portfolio';
+import { IglooAudio } from './audio';
+import {
+  BOX_CORNERS, BOX_EDGES, buildCrystalCluster, buildMountains, buildPenguin, buildPlatformDisc,
+  buildPortfolioBlock, buildTerrain, iglooLayout, particleGlyphs, portalLayout, updateEdgeLines,
+  type IglooBlock
+} from './builders';
+import { clamp01, easeInOut, easeOut, mulberry32, smoothstep } from './noise';
+import { makePostMaterial, particleMaterial, portalGlowMaterial, skyMaterial } from './shaders';
+
+export interface ExperienceCallbacks {
+  onLoad(pct: number, msg: string): void;
+  onReady(): void;
+  onChapter(i: number): void;
+  onHoverBlock(id: string | null): void;
+  onPlatformShape(i: number): void;
+  onDetail(id: string | null): void;
+}
+
+interface CamKey { p: number; pos: THREE.Vector3; look: THREE.Vector3; fov: number }
+interface BlockRec { item: PortfolioItem; group: THREE.Group; inner: THREE.Group; base: THREE.Vector3; phase: number; hoverK: number; outer: THREE.Mesh }
+
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** The deterministic camera timeline — position/fov are a pure function of scroll progress. */
+const CAM_KEYS: CamKey[] = [
+  { p: 0.00, pos: V(4.6, 2.1, 11.8), look: V(0, 1.5, 0), fov: 55 },
+  { p: 0.06, pos: V(2.9, 1.7, 10.4), look: V(0, 1.5, 0), fov: 54 },
+  { p: 0.12, pos: V(1.7, 1.4, 7.9), look: V(0.6, 1.2, -0.6), fov: 55 },
+  { p: 0.16, pos: V(1.25, 1.05, 3.4), look: V(0.9, 0.9, -2.2), fov: 61 },
+  { p: 0.20, pos: V(0.4, 1.25, -6.5), look: V(-1.2, 0.8, -14), fov: 58 },
+  { p: 0.30, pos: V(-5.2, 1.9, -11.2), look: V(-3.4, 0.9, -16), fov: 54 },
+  { p: 0.38, pos: V(-1.1, 2.3, -19.5), look: V(0.4, 0.6, -24), fov: 56 },
+  { p: 0.46, pos: V(5.1, 1.5, -22.8), look: V(3.6, 0.1, -27), fov: 54 },
+  { p: 0.50, pos: V(1.6, 1.7, -31.5), look: V(0, 1.2, -38), fov: 57 },
+  { p: 0.55, pos: V(0, 1.9, -37.5), look: V(0, 1.45, -46), fov: 60 },
+  { p: 0.63, pos: V(0, 1.55, -41.5), look: V(0, 1.35, -46), fov: 58 },
+  { p: 0.69, pos: V(0, 1.38, -44.8), look: V(0, 1.32, -46), fov: 57 },
+  { p: 0.73, pos: V(0, 1.32, -48.2), look: V(0, 1.5, -60), fov: 63 },
+  { p: 0.78, pos: V(0, 2.1, -53), look: V(0, 1.9, -66), fov: 52 },
+  { p: 0.89, pos: V(3.4, 2.7, -54.5), look: V(0, 2.0, -66), fov: 50 },
+  { p: 1.00, pos: V(-2.6, 2.3, -53.5), look: V(0, 2.0, -66), fov: 50 }
+];
+/** Diagonal-cut windows (progress ranges) — one for each scene change, scrubbed both ways. */
+const CUTS: [number, number][] = [[0.145, 0.185], [0.525, 0.565], [0.705, 0.735]];
+const CHAPTER_OF = (p: number) => (p < 0.145 ? 0 : p < 0.525 ? 1 : p < 0.705 ? 2 : 3);
+export const CHAPTER_NAMES = ['01 · Exterior', '02 · Inside the ice', '03 · Portal', '04 · Particle platform'];
+
+const nextFrame = () => new Promise<void>(r => requestAnimationFrame(() => r()));
+
+export class Experience {
+  private canvas!: HTMLCanvasElement;
+  private cb: ExperienceCallbacks;
+  private renderer!: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera!: THREE.PerspectiveCamera;
+  private rt!: THREE.WebGLRenderTarget;
+  private postScene = new THREE.Scene();
+  private postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private postMat = makePostMaterial();
+  private raf = 0;
+  private ro: ResizeObserver | null = null;
+  private disposed = false;
+  private reduced = false;
+  private mobile = false;
+
+  /* scroll / camera state */
+  targetProgress = 0;
+  private progress = 0;
+  private prevProgress = 0;
+  private velocity = 0;
+  private kick = 0;
+  private chapter = -1;
+  private labelLayer: HTMLElement | null = null;
+
+  /* intro (scene 01) */
+  private introT = 0;
+  private introDone = false;
+  private introStartedAt = 0;
+
+  /* hero igloo */
+  private heroBlocks: IglooBlock[] = [];
+  private heroMesh!: THREE.InstancedMesh;
+  private heroEdges!: THREE.LineSegments;
+  private heroEdgeMat!: THREE.LineBasicMaterial;
+  private heroMats: THREE.Matrix4[] = [];
+  private heroScatter: { off: THREE.Vector3; quat: THREE.Quaternion }[] = [];
+  private heroLift: Float32Array = new Float32Array(0);
+  private heroHover = -1;
+  private iglooLight!: THREE.PointLight;
+  private iglooGlow!: THREE.Mesh;
+  private wireDome!: THREE.Mesh;
+  private scanTag: HTMLElement | null = null;
+
+  /* portfolio */
+  private blocks: BlockRec[] = [];
+  private tags = new Map<string, HTMLElement>();
+  private hoverBlockId: string | null = null;
+  private detailId: string | null = null;
+  private detailBlend = 0;
+  private frozenProgress = 0;
+
+  /* portal + platform */
+  private portalGroup = new THREE.Group();
+  private portalMesh!: THREE.InstancedMesh;
+  private portalData = portalLayout(64);
+  private portalGlowMat = portalGlowMaterial;
+  private portalLight!: THREE.PointLight;
+  private platformGroup = new THREE.Group();
+  private points!: THREE.Points;
+  private pointsMat = particleMaterial;
+  private shapes: Float32Array[] = [];
+  private shapeIdx = 0;
+  private morphStart = -10;
+  private cursorWorld = new THREE.Vector3(999, 999, 999);
+  private cursorStr = 0;
+  private snow!: THREE.Points;
+  private snowSpeed: Float32Array = new Float32Array(0);
+
+  /* pointer */
+  private pointerNDC = new THREE.Vector2(0, 0);
+  private pointerActive = false;
+  private downPos: [number, number] | null = null;
+  private touchStart: [number, number] | null = null;
+  private raycaster = new THREE.Raycaster();
+
+  /* perf */
+  private pr = 1;
+  private prCap = 2;
+  private fpsEma = 60;
+  private perfClock = 0;
+
+  audio = new IglooAudio();
+  private time = 0;
+
+  constructor(canvas: HTMLCanvasElement, cb: ExperienceCallbacks) {
+    this.canvas = canvas;
+    this.cb = cb;
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.mobile = innerWidth < 768;
+  }
+
+  private async step(pct: number, msg: string) {
+    this.cb.onLoad(pct, msg);
+    await nextFrame();
+    if (this.disposed) throw new Error('disposed');
+  }
+
+  async build(labelLayer: HTMLElement) {
+    this.labelLayer = labelLayer;
+    this.prCap = Math.min(devicePixelRatio || 1, this.mobile ? 1.75 : 2);
+    this.pr = this.prCap;
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.setPixelRatio(this.pr);
+    this.scene.fog = new THREE.Fog(0xdfe8ec, 16, 82);
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.1, 260);
+    this.camera.position.set(7.5, 3.2, 17);
+
+    await this.step(8, 'Compiling ice…');
+    this.scene.add(new THREE.HemisphereLight(0xeaf2f5, 0x8fa5ae, 1.05));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
+    sun.position.set(-14, 22, 10);
+    this.scene.add(sun);
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 16), skyMaterial);
+    this.scene.add(sky);
+
+    await this.step(22, 'Raising mountains…');
+    this.scene.add(buildTerrain());
+    this.scene.add(buildMountains());
+
+    await this.step(38, 'Growing crystals…');
+    this.buildHero();
+    this.buildSnow();
+
+    await this.step(56, 'Freezing portfolio…');
+    this.buildPortfolio();
+    this.makeTags();
+
+    await this.step(74, 'Assembling portal…');
+    this.buildPortal();
+    this.buildPlatform();
+
+    await this.step(90, 'Seeding particles…');
+    this.buildPost();
+    this.renderer.compile(this.scene, this.camera);
+
+    await this.step(100, 'Ready');
+    this.resize();
+    this.ro = new ResizeObserver(() => this.resize());
+    this.ro.observe(this.canvas.parentElement ?? document.body);
+    this.bindPointer();
+    addEventListener('keydown', this.onKey);
+    this.introStartedAt = performance.now() / 1000;
+    if (this.reduced) { this.introT = 1; this.introDone = true; }
+    this.cb.onReady();
+    this.loop();
+  }
+
+  /* ---------------- builders ---------------- */
+
+  private buildHero() {
+    this.heroBlocks = iglooLayout();
+    const n = this.heroBlocks.length;
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0xd3e4ea, roughness: 0.34, metalness: 0, transmission: 0.28, thickness: 1.1, ior: 1.31,
+      attenuationColor: new THREE.Color(0xa8c8d4), attenuationDistance: 3.5, clearcoat: 0.35, clearcoatRoughness: 0.5
+    });
+    this.heroMesh = new THREE.InstancedMesh(geo, mat, n);
+    this.heroMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const col = new THREE.Color(1, 1, 1);
+    for (let i = 0; i < n; i++) this.heroMesh.setColorAt(i, col);
+    this.heroMats = this.heroBlocks.map(() => new THREE.Matrix4());
+    const rng = mulberry32(1234);
+    this.heroScatter = this.heroBlocks.map(b => {
+      const dir = b.pos.clone().setY(b.pos.y * 0.4).normalize();
+      dir.x += (rng() - 0.5) * 0.8; dir.z += (rng() - 0.5) * 0.8;
+      return {
+        off: dir.multiplyScalar(4.5 + rng() * 6.5).add(new THREE.Vector3(0, rng() * 3.5, 0)),
+        quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rng() * 6.3, rng() * 6.3, rng() * 6.3))
+      };
+    });
+    this.heroLift = new Float32Array(n);
+
+    const edgePos = new Float32Array(n * BOX_EDGES.length * 2 * 3);
+    const edgeGeo = new THREE.BufferGeometry();
+    edgeGeo.setAttribute('position', new THREE.BufferAttribute(edgePos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.heroEdgeMat = new THREE.LineBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.heroEdges = new THREE.LineSegments(edgeGeo, this.heroEdgeMat);
+    this.heroEdges.frustumCulled = false;
+
+    this.iglooGlow = new THREE.Mesh(
+      new THREE.SphereGeometry(2.62, 32, 18),
+      new THREE.MeshBasicMaterial({ color: 0x9fd8ee, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, side: THREE.BackSide, depthWrite: false })
+    );
+    this.iglooGlow.scale.y = 0.86;
+    this.iglooLight = new THREE.PointLight(0xcfe9ff, 0, 11, 1.8);
+    this.iglooLight.position.set(0, 1.7, 0);
+
+    this.wireDome = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(3.35, 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0 })
+    );
+    this.wireDome.scale.y = 0.88; this.wireDome.position.y = 0.18;
+
+    // soft contact shadow disc
+    const sc = document.createElement('canvas'); sc.width = sc.height = 128;
+    const sg = sc.getContext('2d')!;
+    const grd = sg.createRadialGradient(64, 64, 4, 64, 64, 62);
+    grd.addColorStop(0, 'rgba(52,74,86,0.5)'); grd.addColorStop(1, 'rgba(52,74,86,0)');
+    sg.fillStyle = grd; sg.fillRect(0, 0, 128, 128);
+    const shadowDisc = new THREE.Mesh(
+      new THREE.CircleGeometry(4.1, 40),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false })
+    );
+    shadowDisc.rotation.x = -Math.PI / 2; shadowDisc.position.y = 0.02;
+
+    const group = new THREE.Group();
+    group.add(this.heroMesh, this.heroEdges, this.iglooGlow, this.iglooLight, this.wireDome, shadowDisc);
+    this.scene.add(group);
+    this.updateHeroMatrices();
+  }
+
+  private buildSnow() {
+    const count = this.mobile ? 650 : 1400;
+    const pos = new Float32Array(count * 3);
+    this.snowSpeed = new Float32Array(count);
+    const rng = mulberry32(606);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = (rng() - 0.5) * 34;
+      pos[i * 3 + 1] = rng() * 11;
+      pos[i * 3 + 2] = 10 - rng() * 55;
+      this.snowSpeed[i] = 0.35 + rng() * 0.8;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d')!;
+    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.5, 'rgba(255,255,255,0.5)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 32, 32);
+    this.snow = new THREE.Points(geo, new THREE.PointsMaterial({
+      map: new THREE.CanvasTexture(c), size: 0.11, transparent: true, depthWrite: false,
+      color: 0xffffff, opacity: 0.85, sizeAttenuation: true
+    }));
+    this.snow.frustumCulled = false;
+    this.scene.add(this.snow);
+  }
+
+  private buildPortfolio() {
+    const spots: [THREE.Vector3, number][] = [
+      [V(-3.4, 0.7, -16), 101],
+      [V(3.6, -0.2, -27), 202]
+    ];
+    PORTFOLIO.forEach((item, i) => {
+      const [at, seed] = spots[i];
+      const { group, inner } = buildPortfolioBlock(item, seed);
+      group.position.copy(at);
+      group.rotation.y = i === 0 ? 0.35 : -0.3;
+      const outer = group.children[0] as THREE.Mesh;
+      outer.userData.itemId = item.id;
+      const fill = new THREE.PointLight(0xbfe0ee, 14, 13, 1.9);
+      fill.position.copy(at).add(V(0, 0.4, 2.4));
+      this.scene.add(fill);
+      this.scene.add(group);
+      this.blocks.push({ item, group, inner, base: at.clone(), phase: i * 2.1, hoverK: 0, outer });
+    });
+  }
+
+  private makeTags() {
+    if (!this.labelLayer) return;
+    for (const b of this.blocks) {
+      const el = document.createElement('div');
+      el.className = 'tag tag--block';
+      el.innerHTML = `<span class="tag-code">${b.item.code} — ${b.item.name}</span><span class="tag-meta">${b.item.temp} · ${b.item.date}</span><span class="tag-cta">CLICK TO EXPLORE</span>`;
+      this.labelLayer.appendChild(el);
+      this.tags.set(b.item.id, el);
+    }
+    const scan = document.createElement('div');
+    scan.className = 'tag tag--scan';
+    this.labelLayer.appendChild(scan);
+    this.scanTag = scan;
+  }
+
+  private buildPortal() {
+    this.portalGroup.position.set(0, 1.35, -46);
+    const geo = new THREE.BoxGeometry(1, 0.52, 0.34);
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0xcfe2ea, roughness: 0.28, transmission: 0.45, thickness: 0.9, ior: 1.31,
+      emissive: new THREE.Color(0x274b63), emissiveIntensity: 0.35
+    });
+    this.portalMesh = new THREE.InstancedMesh(geo, mat, this.portalData.length);
+    this.portalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(4.0, 48), this.portalGlowMat);
+    this.portalLight = new THREE.PointLight(0x9fd8ee, 0, 16, 1.8);
+    this.portalGroup.add(this.portalMesh, glow, this.portalLight);
+    this.scene.add(this.portalGroup);
+  }
+
+  private buildPlatform() {
+    this.platformGroup.position.set(0, 0, -66);
+    this.platformGroup.add(buildPlatformDisc());
+    this.scene.add(this.platformGroup);
+
+    const count = this.mobile ? 6500 : 15000;
+    const glyphs = particleGlyphs(count);
+    const centre = V(0, 2.7, -66);
+    this.shapes = glyphs.map(src => {
+      const out = new Float32Array(src);
+      for (let i = 0; i < count; i++) { out[i * 3] += centre.x; out[i * 3 + 1] += centre.y; out[i * 3 + 2] += centre.z; }
+      return out;
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.shapes[1].slice(), 3));  // base shape = camera glyph
+    geo.setAttribute('aTo', new THREE.BufferAttribute(this.shapes[1].slice(), 3).setUsage(THREE.DynamicDrawUsage));
+    const seeds = new Float32Array(count);
+    const rng = mulberry32(4242);
+    for (let i = 0; i < count; i++) seeds[i] = rng();
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+    this.points = new THREE.Points(geo, this.pointsMat);
+    this.points.frustumCulled = false;
+    this.scene.add(this.points);
+  }
+
+  private buildPost() {
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    tri.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 2, 0, 0, 2]), 2));
+    const quad = new THREE.Mesh(tri, this.postMat);
+    quad.frustumCulled = false;
+    this.postScene.add(quad);
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4, type: THREE.HalfFloatType });
+    this.postMat.uniforms.tDiffuse.value = this.rt.texture;
+  }
+
+  /* ---------------- per-frame updates ---------------- */
+
+  private updateHeroMatrices() {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+    const pos = new THREE.Vector3(), scl = new THREE.Vector3();
+    const edgeArr = (this.heroEdges.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    for (let i = 0; i < this.heroBlocks.length; i++) {
+      const b = this.heroBlocks[i], sc = this.heroScatter[i];
+      const local = clamp01((this.introT * 1.18 - b.delay * 0.62) / 0.5);
+      const e = easeOut(local);
+      pos.copy(b.pos).addScaledVector(sc.off, 1 - e);
+      // cursor lift: radial-out + up, gaussian around the hovered block
+      const lift = this.heroLift[i];
+      if (lift > 0.001) {
+        const radial = V(b.pos.x, 0, b.pos.z).normalize();
+        pos.addScaledVector(radial, lift * 0.7); pos.y += lift * 0.5;
+      }
+      q.copy(sc.quat).slerp(b.quat, e);
+      scl.copy(b.scale).multiplyScalar(0.4 + 0.6 * e);
+      m.compose(pos, q, scl);
+      this.heroMats[i].copy(m);
+      this.heroMesh.setMatrixAt(i, m);
+      void one;
+    }
+    this.heroMesh.instanceMatrix.needsUpdate = true;
+    updateEdgeLines(this.heroBlocks, this.heroMats, edgeArr);
+    (this.heroEdges.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private updateHeroHover() {
+    if (this.introT < 1 || this.chapter !== 0 || this.detailId) { this.setHeroHover(-1); return; }
+    this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+    const hit = this.raycaster.intersectObject(this.heroMesh, false)[0];
+    this.setHeroHover(hit && hit.instanceId !== undefined ? hit.instanceId : -1);
+  }
+
+  private setHeroHover(id: number) {
+    if (id === this.heroHover) return;
+    this.heroHover = id;
+    if (id >= 0) this.audio.tick();
+    const col = new THREE.Color();
+    for (let i = 0; i < this.heroBlocks.length; i++) {
+      const b = this.heroBlocks[i];
+      const d = id >= 0 ? b.pos.distanceTo(this.heroBlocks[id].pos) : 99;
+      this.heroLift[i] = id >= 0 ? Math.max(0, 1 - d / 1.5) * 0.22 : 0;
+      const glowK = id >= 0 ? Math.max(0, 1 - d / 1.5) : 0;
+      col.setRGB(1 + glowK * 0.7, 1 + glowK * 0.75, 1 + glowK * 0.8);
+      this.heroMesh.setColorAt(i, col);
+    }
+    if (this.heroMesh.instanceColor) this.heroMesh.instanceColor.needsUpdate = true;
+    if (this.scanTag) {
+      if (id >= 0) {
+        this.scanTag.textContent = String(this.heroBlocks[id].number).padStart(2, '0');
+        this.scanTag.classList.add('on');
+      } else this.scanTag.classList.remove('on');
+    }
+  }
+
+  private updateSnow(dt: number) {
+    const attr = this.snow.geometry.attributes.position as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    const sway = this.reduced ? 0 : Math.sin(this.time * 0.7) * 0.002;
+    for (let i = 0; i < this.snowSpeed.length; i++) {
+      arr[i * 3 + 1] -= this.snowSpeed[i] * dt * (this.reduced ? 0.4 : 1);
+      arr[i * 3] += sway + dt * 0.12;
+      if (arr[i * 3 + 1] < 0) { arr[i * 3 + 1] = 10.5; arr[i * 3] = (Math.random() - 0.5) * 34; }
+      if (arr[i * 3] > 17) arr[i * 3] = -17;
+    }
+    attr.needsUpdate = true;
+  }
+
+  private updatePortal(assembly: number) {
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const R = 4.25;
+    for (let i = 0; i < this.portalData.length; i++) {
+      const f = this.portalData[i];
+      const local = clamp01((assembly - f.delay * 0.45) / 0.55);
+      const k = easeInOut(local);
+      const r = R + f.scatterR * (1 - k);
+      const a = f.angle + (1 - k) * 0.5;
+      e.set(f.scatterRot * (1 - k), f.scatterRot * 0.7 * (1 - k), a + Math.PI / 2);
+      q.setFromEuler(e);
+      m.compose(
+        V(Math.cos(a) * r, Math.sin(a) * r, (1 - k) * (i % 5 - 2) * 0.8),
+        q,
+        V(f.len * R * (0.85 + 0.15 * k), 1, 1)
+      );
+      this.portalMesh.setMatrixAt(i, m);
+    }
+    this.portalMesh.instanceMatrix.needsUpdate = true;
+    (this.portalGlowMat.uniforms as { uTime: THREE.IUniform }).uTime.value = this.time;
+    (this.portalGlowMat.uniforms as { uAmt: THREE.IUniform }).uAmt.value = assembly * (0.55 + 0.45 * Math.sin(this.time * 1.4) * 0.5 + 0.225);
+    this.portalLight.intensity = assembly * 40;
+  }
+
+  private updateBlocks(dt: number) {
+    for (const b of this.blocks) {
+      const hovered = this.hoverBlockId === b.item.id || this.detailId === b.item.id;
+      b.hoverK += ((hovered ? 1 : 0) - b.hoverK) * Math.min(1, dt * 6);
+      const bob = this.reduced ? 0 : Math.sin(this.time * 0.65 + b.phase) * 0.13;
+      b.group.position.set(b.base.x, b.base.y + bob + b.hoverK * 0.25, b.base.z);
+      b.group.rotation.y += dt * (this.reduced ? 0.01 : 0.045) * (1 + b.hoverK * 0.4);
+      const s = 1 + b.hoverK * 0.045;
+      b.group.scale.setScalar(s);
+      b.inner.rotation.y = Math.sin(this.time * 0.3 + b.phase) * 0.25;
+    }
+    // hover raycast (portfolio chapter only, every frame is fine at 2 blocks)
+    if (this.chapter === 1 && !this.detailId && this.pointerActive) {
+      this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+      const hits = this.raycaster.intersectObjects(this.blocks.map(b => b.outer), false);
+      const id = hits.length ? (hits[0].object.userData.itemId as string) : null;
+      if (id !== this.hoverBlockId) {
+        this.hoverBlockId = id;
+        this.cb.onHoverBlock(id);
+        if (id) this.audio.tick();
+      }
+    } else if (this.hoverBlockId && !this.detailId) {
+      this.hoverBlockId = null;
+      this.cb.onHoverBlock(null);
+    }
+  }
+
+  private sampleCamera(p: number): CamKey {
+    const keys = CAM_KEYS;
+    if (p <= keys[0].p) return keys[0];
+    for (let i = 1; i < keys.length; i++) {
+      if (p <= keys[i].p) {
+        const a = keys[i - 1], b = keys[i];
+        const t = smoothstep(a.p, b.p, p);
+        return {
+          p,
+          pos: a.pos.clone().lerp(b.pos, t),
+          look: a.look.clone().lerp(b.look, t),
+          fov: a.fov + (b.fov - a.fov) * t
+        };
+      }
+    }
+    return keys[keys.length - 1];
+  }
+
+  private placeLabels() {
+    const w = innerWidth, h = innerHeight;
+    const proj = (v: THREE.Vector3, el: HTMLElement, visible: boolean, dx = 0, dy = 0) => {
+      const p = v.clone().project(this.camera);
+      const behind = p.z > 1 || p.z < -1;
+      if (!visible || behind) { el.style.opacity = '0'; el.style.pointerEvents = 'none'; return; }
+      const x = (p.x * 0.5 + 0.5) * w + dx, y = (-p.y * 0.5 + 0.5) * h + dy;
+      el.style.opacity = '1';
+      el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    };
+    const inPortfolio = this.chapter === 1 || this.detailId !== null;
+    for (const b of this.blocks) {
+      const el = this.tags.get(b.item.id);
+      if (!el) continue;
+      const active = this.hoverBlockId === b.item.id || this.detailId === b.item.id;
+      el.classList.toggle('active', active);
+      const edge = smoothstep(0.17, 0.24, this.progressDist()) * (1 - smoothstep(0.50, 0.56, this.progressDist()));
+      proj(b.group.position.clone().add(V(0, 1.75, 0)), el, inPortfolio && edge > 0.02, 0, -10);
+      el.style.opacity = String(edge);
+    }
+    if (this.scanTag) {
+      if (this.heroHover >= 0 && this.chapter === 0) {
+        const b = this.heroBlocks[this.heroHover];
+        proj(b.pos.clone().add(V(0, 0.35, 0)), this.scanTag, true, 26, -14);
+      } else this.scanTag.style.opacity = '0';
+    }
+  }
+
+  private progressDist() { return this.detailId ? this.frozenProgress : this.progress; }
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now() / 1000;
+    const dt = Math.min(0.05, Math.max(0.001, now - (this.lastT || now)));
+    this.lastT = now;
+    this.time += dt;
+    this.fpsEma = this.fpsEma * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
+    this.perfClock += dt;
+    if (this.perfClock > 2.5) {
+      this.perfClock = 0;
+      if (this.fpsEma < 45 && this.pr > 1) { this.pr = Math.max(1, this.pr - 0.25); this.renderer.setPixelRatio(this.pr); this.resize(); }
+      else if (this.fpsEma > 57 && this.pr < this.prCap) { this.pr = Math.min(this.prCap, this.pr + 0.25); this.renderer.setPixelRatio(this.pr); this.resize(); }
+    }
+
+    /* intro assembly (scene 01) */
+    if (!this.introDone) {
+      const dur = this.reduced ? 0.01 : 3.4;
+      this.introT = clamp01((now - this.introStartedAt) / dur);
+      if (this.introT >= 1) { this.introT = 1; this.introDone = true; }
+      this.updateHeroMatrices();
+      const ie = easeOut(this.introT);
+      (this.wireDome.material as THREE.MeshBasicMaterial).opacity = Math.sin(Math.min(1, this.introT) * Math.PI) * 0.4;
+      this.wireDome.scale.setScalar(1 + (1 - ie) * 0.22).setY(0.88 * (1 + (1 - ie) * 0.1));
+      this.iglooLight.intensity = ie * 26;
+      (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = ie * 0.16;
+      this.heroEdgeMat.opacity = ie * 0.5;
+    } else {
+      this.heroEdgeMat.opacity += ((this.chapter === 0 ? 0.5 : 0.28) - this.heroEdgeMat.opacity) * Math.min(1, dt * 3);
+      (this.wireDome.material as THREE.MeshBasicMaterial).opacity *= 0.9;
+      this.iglooGlow.position.y = 0.1;
+      // seam light breathes in the hero, flares as the scroll "wakes" the igloo near the dive
+      const wake = smoothstep(0.05, 0.145, this.progressDist());
+      this.iglooLight.intensity = 24 + wake * 38 + Math.sin(this.time * 1.7) * 1.6;
+      (this.iglooGlow.material as THREE.MeshBasicMaterial).opacity = 0.14 + wake * 0.12;
+      this.updateHeroHover();
+      // lift decay toward targets set by hover
+      let dirty = false;
+      for (let i = 0; i < this.heroLift.length; i++) {
+        const target = this.heroTargetLift(this.heroBlocks[i]);
+        const d = target - this.heroLift[i];
+        if (Math.abs(d) > 0.002) { this.heroLift[i] += d * Math.min(1, dt * 7); dirty = true; }
+      }
+      if (dirty || this.heroHover >= 0) this.updateHeroMatrices();
+    }
+
+    /* progress + chapter */
+    this.prevProgress = this.progress;
+    if (!this.detailId) this.progress += (this.targetProgress - this.progress) * (1 - Math.exp(-dt * 3.4));
+    const vel = dt > 0 ? (this.progress - this.prevProgress) / dt : 0;
+    this.velocity = this.velocity * 0.85 + vel * 0.15;
+    this.kick = Math.max(this.kick * Math.exp(-dt * 2.2), clamp01(Math.abs(this.velocity) * 0.55));
+    const ch = CHAPTER_OF(this.progressDist());
+    if (ch !== this.chapter) {
+      const advancing = this.chapter === -1 || ch > this.chapter;
+      this.chapter = ch;
+      this.cb.onChapter(ch);
+      if (advancing) this.audio.whoosh();
+    }
+
+    /* camera */
+    const base = this.sampleCamera(this.progressDist());
+    let pos = base.pos.clone(), look = base.look.clone(), fov = base.fov;
+    const aspect = innerWidth / Math.max(innerHeight, 1);
+    if (aspect < 1) { const ds = 1 + (1 - aspect) * 0.5; pos = look.clone().add(pos.sub(look).multiplyScalar(ds)); fov += 6; }
+    if (!this.introDone) {                                        // dolly-in during the assembly
+      const k = easeOut(this.introT);
+      pos.lerpVectors(V(7.5, 3.2, 17), pos, 0.25 + 0.75 * k);
+      fov += (1 - k) * 7;
+    }
+    if (this.detailId) {
+      this.detailBlend = Math.min(1, this.detailBlend + dt * 1.8);
+      const rec = this.blocks.find(b => b.item.id === this.detailId)!;
+      const focusPos = rec.base.clone().add(V(2.5, 1.15, 4.6));
+      const focusLook = rec.base.clone().add(V(0, 0.15, 0));
+      const e = easeInOut(this.detailBlend);
+      pos.lerp(focusPos, e); look.lerp(focusLook, e); fov = fov + (46 - fov) * e;
+    } else this.detailBlend = Math.max(0, this.detailBlend - dt * 2.2);
+    // idle breathing sway (still, cinematic)
+    if (!this.reduced) {
+      pos.x += Math.sin(this.time * 0.23) * 0.05;
+      pos.y += Math.sin(this.time * 0.31 + 1.2) * 0.035;
+    }
+    this.camera.position.copy(pos);
+    this.camera.lookAt(look);
+    if (Math.abs(this.camera.fov - fov) > 0.02) { this.camera.fov = fov; this.camera.updateProjectionMatrix(); }
+
+    /* world animation */
+    this.updateSnow(dt);
+    this.updateBlocks(dt);
+    const assembly = smoothstep(0.56, 0.68, this.progressDist());
+    this.updatePortal(assembly);
+    this.portalGroup.rotation.z = this.reduced ? 0 : this.time * 0.03;
+
+    /* particles */
+    const pu = this.pointsMat.uniforms;
+    (pu.uTime as THREE.IUniform).value = this.time;
+    (pu.uPixelRatio as THREE.IUniform).value = this.pr;
+    const morphT = clamp01((this.time - this.morphStart) / 1.5);
+    (pu.uT as THREE.IUniform).value = morphT;
+    if (this.chapter === 3 && this.pointerActive && !this.detailId) {
+      this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+      const o = this.raycaster.ray.origin, d = this.raycaster.ray.direction;
+      if (Math.abs(d.z) > 0.001) {
+        const tHit = (-63.4 - o.z) / d.z;
+        if (tHit > 0) this.cursorWorld.copy(o).addScaledVector(d, tHit);
+      }
+    }
+    this.cursorStr += (((this.chapter === 3 && this.pointerActive) ? 1 : 0) - this.cursorStr) * Math.min(1, dt * 5);
+    (pu.uCursor as THREE.IUniform).value.copy(this.cursorWorld);
+    (pu.uCursorStr as THREE.IUniform).value = this.cursorStr;
+
+    /* post uniforms */
+    const fu = this.postMat.uniforms;
+    (fu.uTime as THREE.IUniform).value = this.time;
+    (fu.uIntro as THREE.IUniform).value = this.introDone ? 0 : 1 - easeOut(this.introT);
+    let cut = -10, cutAmt = 0;
+    for (const [a, b] of CUTS) {
+      if (this.progressDist() >= a && this.progressDist() <= b) {
+        const lt = (this.progressDist() - a) / (b - a);
+        cut = -0.25 + easeInOut(lt) * 1.7;
+        cutAmt = Math.sin(lt * Math.PI);
+      }
+    }
+    (fu.uCut as THREE.IUniform).value = cut;
+    (fu.uCutAmt as THREE.IUniform).value = cutAmt * (this.reduced ? 0.5 : 1);
+    (fu.uKick as THREE.IUniform).value = this.kick * (this.reduced ? 0.35 : 1);
+
+    this.placeLabels();
+
+    this.renderer.setRenderTarget(this.rt);
+    this.renderer.render(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.postScene, this.postCam);
+  };
+
+  private lastT = 0;
+
+  private heroTargetLift(b: IglooBlock): number {
+    if (this.heroHover < 0) return 0;
+    const d = b.pos.distanceTo(this.heroBlocks[this.heroHover].pos);
+    return Math.max(0, 1 - d / 1.5) * 0.22;
+  }
+
+  /* ---------------- public controls ---------------- */
+
+  setProgressTarget(p: number) {
+    this.targetProgress = clamp01(p);
+    if (this.detailId) this.frozenProgress = this.progress;
+  }
+
+  skipIntro() {
+    if (this.introDone) return;
+    this.introT = 1; this.introDone = true;
+    this.updateHeroMatrices();
+  }
+
+  openDetail(id: string, instant = false) {
+    if (this.detailId === id) return;
+    this.skipIntro();
+    this.detailId = id;
+    this.frozenProgress = this.progress;
+    this.detailBlend = instant ? 1 : 0;
+    this.hoverBlockId = id;
+    this.cb.onHoverBlock(id);
+    this.cb.onDetail(id);
+    this.audio.chime(2093, 0.12);
+    this.audio.chime(2637, 0.08, 0.09);
+  }
+
+  closeDetail() {
+    if (!this.detailId) return;
+    this.detailId = null;
+    this.hoverBlockId = null;
+    this.cb.onHoverBlock(null);
+    this.cb.onDetail(null);
+    this.audio.chime(1568, 0.09);
+  }
+
+  get detailOpen() { return this.detailId !== null; }
+  get currentChapter() { return CHAPTER_OF(this.progressDist()); }
+
+  setPlatformShape(i: number, silent = false) {
+    const idx = ((i % PLATFORMS.length) + PLATFORMS.length) % PLATFORMS.length;
+    if (idx === this.shapeIdx && this.morphStart > 0) return;
+    const geo = this.points.geometry;
+    const posAttr = geo.attributes.position as THREE.BufferAttribute;
+    const toAttr = geo.attributes.aTo as THREE.BufferAttribute;
+    // current displayed shape becomes the new "from"
+    const cur = this.shapes[this.shapeIdx];
+    (posAttr.array as Float32Array).set(cur);
+    posAttr.needsUpdate = true;
+    (toAttr.array as Float32Array).set(this.shapes[idx]);
+    toAttr.needsUpdate = true;
+    this.shapeIdx = idx;
+    this.morphStart = this.time;
+    this.cb.onPlatformShape(idx);
+    if (!silent) this.audio.morph();
+  }
+
+  setSound(on: boolean) { this.audio.setEnabled(on); }
+  get soundOn() { return this.audio.enabled; }
+
+  private onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && this.detailId) { this.closeDetail(); }
+    if (e.key === 'ArrowRight' && this.chapter === 3) this.setPlatformShape(this.shapeIdx + 1);
+    if (e.key === 'ArrowLeft' && this.chapter === 3) this.setPlatformShape(this.shapeIdx - 1);
+    if (e.key === 'Enter' && this.hoverBlockId && !this.detailId) this.openDetail(this.hoverBlockId);
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && this.chapter === 1 && !this.detailId) {
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      const cur = this.blocks.findIndex(b => b.item.id === this.hoverBlockId);
+      const next = this.blocks[(cur + dir + this.blocks.length) % this.blocks.length];
+      this.hoverBlockId = next.item.id;
+      this.cb.onHoverBlock(next.item.id);
+      this.audio.tick();
+    }
+  };
+
+  private bindPointer() {
+    const cv = this.canvas;
+    const setNDC = (x: number, y: number) => {
+      this.pointerNDC.set((x / innerWidth) * 2 - 1, -((y / innerHeight) * 2 - 1));
+      this.pointerActive = true;
+    };
+    addEventListener('pointermove', (e) => setNDC(e.clientX, e.clientY), { passive: true });
+    cv.addEventListener('pointerdown', (e) => { this.downPos = [e.clientX, e.clientY]; this.touchStart = [e.clientX, e.clientY]; });
+    cv.addEventListener('pointerup', (e) => {
+      const d = this.downPos;
+      this.downPos = null;
+      if (d && Math.hypot(e.clientX - d[0], e.clientY - d[1]) < 7 && this.chapter === 1 && !this.detailId) {
+        setNDC(e.clientX, e.clientY);
+        this.raycaster.setFromCamera(this.pointerNDC, this.camera);
+        const hits = this.raycaster.intersectObjects(this.blocks.map(b => b.outer), false);
+        if (hits.length) this.openDetail(hits[0].object.userData.itemId as string);
+      }
+    });
+    cv.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0];
+      this.touchStart = [t.clientX, t.clientY];
+    }, { passive: true });
+    cv.addEventListener('touchend', (e) => {
+      const s = this.touchStart; this.touchStart = null;
+      if (!s || this.chapter !== 3 || this.detailId) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - s[0];
+      if (Math.abs(dx) > 44) this.setPlatformShape(this.shapeIdx + (dx < 0 ? 1 : -1));
+    }, { passive: true });
+    cv.addEventListener('wheel', () => { if (!this.introDone && performance.now() / 1000 - this.introStartedAt > 0.7) this.skipIntro(); }, { passive: true });
+    cv.addEventListener('pointerdown', () => { if (!this.introDone && performance.now() / 1000 - this.introStartedAt > 0.7) this.skipIntro(); });
+  }
+
+  private resize() {
+    const parent = this.canvas.parentElement;
+    const w = parent?.clientWidth || innerWidth, h = parent?.clientHeight || innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.rt.setSize(Math.floor(w * this.pr), Math.floor(h * this.pr));
+    (this.postMat.uniforms.uRes as THREE.IUniform).value.set(w * this.pr, h * this.pr);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.ro?.disconnect();
+    removeEventListener('keydown', this.onKey);
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = (mesh as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach(m2 => m2.dispose()); else mat?.dispose();
+    });
+    this.rt?.dispose();
+    this.renderer?.dispose();
+  }
+
+  // keep references used (tree-shaking friendly explicitness)
+  static readonly _refs = { buildCrystalCluster, buildPenguin, BOX_CORNERS };
+}
