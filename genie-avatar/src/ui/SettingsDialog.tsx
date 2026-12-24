@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '../platform/session';
 import type { Settings } from '../core/settings';
+import { live } from '../state/live';
 import { useUI } from '../state/ui';
 import { useView } from './hooks';
 import { Icon } from './bits';
@@ -8,6 +9,8 @@ const Row = ({ label, hint, children }: { label: string; hint?: string; children
 export function SettingsDialog({ s, open, onClose }: { s: Session; open: boolean; onClose(): void }) {
   const ref = useRef<HTMLDialogElement>(null), o = useView(s.ctl, v => v.settings), brain = useView(s.ctl, v => v.brain), gpu = useUI(u => u.backend), tier = useUI(u => u.tier), set = (p: Partial<Settings>) => s.ctl.setSettings(p), [sure, setSure] = useState(false);
   useEffect(() => { const d = ref.current!; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); setSure(false); }, [open]);
+  const [perf, setPerf] = useState({ fps: 0, particles: 0 });
+  useEffect(() => { if (!open) return; const read = () => setPerf({ fps: Math.round(live.fps), particles: live.particles }); read(); const id = setInterval(read, 500); return () => clearInterval(id); }, [open]);
   const pick = <K extends keyof Settings>(k: K, opts: [string, string][]) => <select value={String(o[k])} onChange={e => set({ [k]: (typeof o[k] === 'number' ? Number(e.target.value) : e.target.value) } as Partial<Settings>)}>{opts.map(([a, b]) => <option key={a} value={a}>{b}</option>)}</select>;
   const tick = (k: 'muted' | 'captions' | 'cameraMoves' | 'keepHistory', inv = false) => <input type="checkbox" role="switch" checked={inv ? !o[k] : o[k]} onChange={e => set({ [k]: inv ? !e.target.checked : e.target.checked })} />;
   return <dialog ref={ref} className="settings" onClose={onClose} aria-labelledby="set-h" onClick={e => { if (e.target === ref.current) onClose(); }}><div className="sheet">
@@ -25,6 +28,7 @@ export function SettingsDialog({ s, open, onClose }: { s: Session; open: boolean
     <h3>Picture</h3>
     <Row label="Smooth scrolling and camera">{tick('cameraMoves')}</Row>
     <Row label="Detail" {...(gpu ? { hint: `Drawing with ${gpu}, ${tier} detail` } : {})}>{pick('quality', [['auto', 'Automatic'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']])}</Row>
+    <div className="row"><span>Frame rate<small>Live · target 60 fps</small></span><strong>{perf.fps} fps · {perf.particles.toLocaleString()} wisps</strong></div>
     <h3>Privacy</h3>
     <Row label="Remember this conversation" hint="Text only, stored on this device">{tick('keepHistory')}</Row>
     <div className="row"><span>Delete conversation</span>{sure ? <span className="confirm"><button className="danger" onClick={() => { s.ctl.clearData(); onClose(); }}>Delete</button><button onClick={() => setSure(false)}>Keep</button></span> : <button onClick={() => setSure(true)}>Delete</button>}</div>

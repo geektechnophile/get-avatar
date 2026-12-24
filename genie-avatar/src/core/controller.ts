@@ -74,10 +74,18 @@ export class AvatarController {
       case 'session': this.engine.setPosture(e.payload.posture); this.engine.setEmotion(e.payload.emotion, .4); this.patch({ brain: e.payload.brain }); if (e.payload.conversation === 'idle' && !this.playing) this.go('idle'); break;
       case 'conversation': if (!(this.playing && e.payload.state !== 'listening')) this.go(e.payload.state); break;
       case 'transcript': if (!e.payload.final) { this.patch({ partial: e.payload.text }); break; } this.patch({ partial: '', messages: [...this.view.messages, { id: this.id++, who: 'you', text: e.payload.text, ...(e.payload.sample ? { sample: true } : {}) }] }); break;
-      case 'emotion': this.engine.setEmotion(e.payload.emotion, e.payload.intensity); this.patch({ emotion: e.payload.emotion }); break;
+      case 'emotion': this.engine.setEmotion(e.payload.emotion, e.payload.intensity); if (e.payload.smokeEnergy != null) this.engine.setSmokeEnergy(e.payload.smokeEnergy); this.patch({ emotion: e.payload.emotion }); break;
       case 'gesture': this.engine.play(e.payload.name); break;
       case 'posture': this.engine.setPosture(e.payload.posture); break;
-      case 'speech': if (this.dead.has(e.payload.replyId)) break; if (e.payload.audioUrl) this.player.prepare(e.payload.audioUrl); this.queue.push(e.payload); if (!this.playing) void this.next(); break;
+      case 'speech': if (this.dead.has(e.payload.replyId)) break; if (e.payload.smokeEnergy != null) this.engine.setSmokeEnergy(e.payload.smokeEnergy); if (e.payload.audioUrl) this.player.prepare(e.payload.audioUrl); this.queue.push(e.payload); if (!this.playing) void this.next(); break;
+      case 'agent_turn': {
+        const a = e.payload; if (this.dead.has(a.replyId)) break;
+        this.engine.setEmotion(a.emotion, a.intensity); if (a.smokeEnergy != null) this.engine.setSmokeEnergy(a.smokeEnergy); this.patch({ emotion: a.emotion });
+        const seg: SpeechSegment = { replyId: a.replyId, index: a.index, text: a.text, audioUrl: a.audioUrl, duration: a.duration, visemes: a.visemes ?? [], words: a.wordTimestamps ?? [], emotion: a.emotion, intensity: a.intensity, ...(a.smokeEnergy != null ? { smokeEnergy: a.smokeEnergy } : {}), ...(a.bodyGesture ? { gesture: { name: a.bodyGesture, word: 0 } } : {}) };
+        if (seg.audioUrl) this.player.prepare(seg.audioUrl);
+        if (!this.busy) this.go('thinking');
+        this.queue.push(seg); if (!this.playing) void this.next(); break;
+      }
       case 'replyEnd': this.ended.add(e.payload.replyId); if (!this.playing && !this.queue.length && this.view.conversation !== 'listening' && !this.dead.has(e.payload.replyId)) this.go('idle'); break;
       case 'error': this.halt(); this.go('idle'); this.patch({ notice: { kind: 'error', text: e.payload.message } }); break;
     }
