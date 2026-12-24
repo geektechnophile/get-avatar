@@ -1,0 +1,9 @@
+import { RenderPipeline, type PerspectiveCamera, type Scene, type WebGPURenderer } from 'three/webgpu';
+import { float, pass, screenUV, smoothstep, vec2, vec4 } from 'three/tsl';
+import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
+import { film } from 'three/examples/jsm/tsl/display/FilmNode.js';
+/** Bloom for the glow, vignette for depth, grain against banding in the dark gradients. */
+export function createPost(r: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, withBloom: boolean) {
+  const p = new RenderPipeline(r), s = pass(scene, camera, { samples: withBloom ? 4 : 0 }), colour = s.getTextureNode(), lit = withBloom ? colour.add(bloom(colour, .3, .7, .78)) : colour;
+  const d = screenUV.sub(.5).mul(vec2(1, .92)).length(), shade = float(1).sub(smoothstep(.38, .92, d).mul(.62)); p.outputNode = film(vec4(lit.rgb.mul(shade), 1), float(.16)); return p;
+}
