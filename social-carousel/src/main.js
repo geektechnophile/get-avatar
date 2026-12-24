@@ -267,7 +267,7 @@ const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
 keyLight.position.set(0.5, 6, 2.2); scene.add(keyLight);
 const rim = new THREE.PointLight(0xbfd4ff, 14, 20); rim.position.set(-4.5, 2.2, -3.5); scene.add(rim);
 const haloLight = new THREE.PointLight(0xffffff, 40, 18); haloLight.position.set(0, 2.6, 0.4); scene.add(haloLight);
-const haloSpot = new THREE.SpotLight(0xf4f9ff, 75, 22, 0.78, 1.0, 1.6);
+const haloSpot = new THREE.SpotLight(0xf4f9ff, 42, 22, 0.78, 1.0, 1.6);
 haloSpot.position.set(0, 2.55, 0.25); haloSpot.target.position.set(0, -0.4, 0);
 scene.add(haloSpot, haloSpot.target);
 
@@ -315,7 +315,7 @@ scene.add(haloSpot, haloSpot.target);
           // subtle seamless atmosphere noise (radial gradient depth cue)
           float n1 = fbm(d * 3.1 + vec3(0.0, h * 2.0, 0.0));
           float n2 = fbm(d * 9.0 + vec3(7.3));
-          col += (n1 - 0.5) * 0.028 + (n2 - 0.5) * 0.014;
+          col += (n1 - 0.5) * 0.012 + (n2 - 0.5) * 0.006;
           // lock the horizon band to the fog colour: no visible seam line
           float band = exp(-abs(h - 0.01) * 7.0);
           col = mix(col, uFogColor, band * 0.55);
@@ -442,6 +442,16 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     }
     const m = new THREE.Mesh(new THREE.CylinderGeometry(d.r, d.r, 0.1, 72), mats);
     m.position.y = d.y; plinth.add(m);
+    // rim edge band: thin light/groove outline that defines this disc's
+    // boundary in the top-down view (ripples with dynamic discs)
+    const bandMat = new THREE.MeshBasicMaterial({
+      color: i % 2 ? 0xd7e0ea : 0x39414b, transparent: true,
+      opacity: i % 2 ? 0.42 : 0.32, fog: true,
+    });
+    radialFogFade(bandMat, Math.max(1.2, d.r - 1.0), d.r + 1.7, 0.5);
+    if (amp > 0) addPedestalRipple(bandMat, amp, 6.5 - i * 0.7, i * 1.37, proxU);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(d.r + 0.012, d.r + 0.012, 0.032, 72, 1, true), bandMat);
+    band.position.y = d.y + 0.034; plinth.add(band);
   });
   const blobTex = radialTexture(256, (g, s) => {
     const gr = g.createRadialGradient(s/2, s/2, 4, s/2, s/2, s/2);
@@ -452,7 +462,7 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0.85 }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = -1.23; blob.renderOrder = 1; plinth.add(blob);
   // glossy rim catching the halo light (v3)
-  const rimMat = radialFogFade(new THREE.MeshPhysicalMaterial({ color: 0xaab6c4, roughness: 0.24, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.3, envMapIntensity: 0.9 }), 1.7, 2.6, 0.45);
+  const rimMat = radialFogFade(new THREE.MeshPhysicalMaterial({ color: 0xaab6c4, roughness: 0.24, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.3, envMapIntensity: 0.5 }), 1.7, 2.6, 0.45);
   const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.045, 14, 90), rimMat);
   rimTorus.rotation.x = Math.PI / 2; rimTorus.position.y = -1.26; plinth.add(rimTorus);
   // fog skirt melting the plinth base into the floor (v3)
@@ -481,10 +491,10 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
   });
   const sheen = new THREE.Mesh(new THREE.CircleGeometry(5.6, 48),
-    new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }));
+    new THREE.MeshBasicMaterial({ map: sheenTex, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false }));
   sheen.rotation.x = -Math.PI / 2; sheen.position.y = -1.612; sheen.renderOrder = 1; plinth.add(sheen);
   const haloReflection = new THREE.Mesh(new THREE.RingGeometry(3.65, 4.35, 72),
-    new THREE.MeshBasicMaterial({ color: 0xeaf3ff, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    new THREE.MeshBasicMaterial({ color: 0xeaf3ff, transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   haloReflection.rotation.x = -Math.PI / 2; haloReflection.position.y = -1.608; haloReflection.renderOrder = 1; plinth.add(haloReflection);
 }
 /* overhead halo (v4): elevated glowing ring acting as the key light.
@@ -535,17 +545,17 @@ function haloRingMaterial(radius, tube, intensity, opacity, seg = 0) {
   haloMats.push(m);
   return m;
 }
-const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
+const halo = new THREE.Group(); halo.position.y = 2.30; stageGroup.add(halo);
 {
   const core = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.07, 18, 160), haloRingMaterial(2.05, 0.07, 6.4, 1.0, 1));
   core.rotation.x = Math.PI / 2; halo.add(core);
   const glow = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.30, 18, 160), haloRingMaterial(2.05, 0.30, 1.8, 0.70, 1));
   glow.rotation.x = Math.PI / 2; halo.add(glow);
-  const echo = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.022, 12, 140), haloRingMaterial(1.58, 0.022, 0.9, 0.55));
+  const echo = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.022, 12, 140), haloRingMaterial(1.58, 0.022, 0.9, 0.55, 1));
   echo.rotation.x = Math.PI / 2; echo.position.y = -0.05; halo.add(echo);
   // soft radial glow disc in the ring plane (ring falloff + faint centre)
   const discMat = new THREE.ShaderMaterial({
-    uniforms: { uOpacity: { value: 0.8 }, uRadius: { value: 2.05 }, uTime: { value: 0 } },
+    uniforms: { uOpacity: { value: 0.55 }, uRadius: { value: 2.05 }, uTime: { value: 0 } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: 'varying vec3 vLocal; void main(){ vLocal = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: /* glsl */`
@@ -554,7 +564,7 @@ const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
       void main(){
         float r = length(vLocal.xy);
         float ring = exp(-pow((r - uRadius) / 1.15, 2.0));
-        float centre = exp(-r * r * 0.55) * 0.22;
+        float centre = exp(-r * r * 0.55) * 0.08;
         float pulse = 1.0 + 0.05 * sin(uTime * 1.7);
         vec3 col = vec3(0.92, 0.97, 1.04) * 2.0 * pulse;
         float segAng = atan(vLocal.y, vLocal.x) + uTime * 0.4;
@@ -663,8 +673,8 @@ const fogBankMats = [];
     fogBankMats.push(m);
     return m;
   };
-  [[16, 6, 0, 0.6, -5, 0.20, 1.7], [22, 8, -1, 0.2, -8, 0.24, 4.2],
-   [30, 11, 1, 0.9, -12, 0.30, 8.9], [12, 4, 2.5, -0.9, -3.5, 0.16, 2.3]].forEach(([w, h, x, y, z, op, seed]) => {
+  [[16, 6, 0, 0.6, -5, 0.05, 1.7], [22, 8, -1, 0.2, -8, 0.06, 4.2],
+   [30, 11, 1, 0.9, -12, 0.07, 8.9], [12, 4, 2.5, -0.9, -3.5, 0.04, 2.3]].forEach(([w, h, x, y, z, op, seed]) => {
     const bank = new THREE.Mesh(new THREE.PlaneGeometry(w, h), bankMat(op, seed));
     bank.position.set(x, y, z); bank.renderOrder = 0;
     stageGroup.add(bank);
@@ -719,7 +729,7 @@ const cage = new THREE.Mesh(
           if (dist < f1) { f2 = f1; f1 = dist; } else if (dist < f2) { f2 = dist; }
         }
         float edgeLag = sqrt(f2) - sqrt(f1);
-        float vfw = fwidth(edgeLag) * 1.5 + 0.015;
+        float vfw = fwidth(edgeLag) * 1.4 + 0.008;
         float line = 1.0 - smoothstep(0.0, vfw * 2.2, edgeLag);
         float nodeMask = smoothstep(0.22, 0.05, sqrt(f1));
         float glow = 0.0;
@@ -737,12 +747,12 @@ const cage = new THREE.Mesh(
         float cdu = vUvC.x - uCursorPos.x;
         cdu = cdu - floor(cdu + 0.5);
         vec2 cdv = vec2(cdu * 3.1, (vUvC.y - uCursorPos.y) * 1.15);
-        float cursorGlow = uCursorStr * exp(-dot(cdv, cdv) * 60.0);
+        float cursorGlow = uCursorStr * exp(-dot(cdv, cdv) * 170.0);
         // graph nodes flare with the contact field (nodeMask from Voronoi)
         float contact = glow + cursorGlow;
         // base web opacity is 0.0 — alpha comes only from contact zones
-        float contactVis = smoothstep(0.015, 0.12, contact); // hard threshold: no permanent grid
-        float a = (line * (glow * 1.1 + cursorGlow * 1.3) + contact * nodeMask * 1.25) * contactVis + glow * 0.40 + cursorGlow * 0.28;
+        float contactVis = smoothstep(0.03, 0.18, contact); // hard threshold: no permanent grid
+        float a = (line * (glow * 1.1 + cursorGlow * 1.3) + contact * nodeMask * 1.25 + glow * 0.35 + cursorGlow * 0.20) * contactVis;
         vec3 col = mix(vec3(0.82, 0.90, 0.98), vec3(0.95, 1.0, 1.05), clamp(glow * 1.6, 0.0, 1.0));
         gl_FragColor = vec4(col, a);
       }`,
@@ -767,7 +777,7 @@ function uploadImpacts(dt) {
 }
 let cursorStrSmooth = 0;
 function updateCursorImpact(dt) {
-  const target = pointerSeen ? (dragging ? clamp(0.35 + stirTarget * 0.65, 0, 1) : 0.10) : 0;
+  const target = pointerSeen ? (dragging ? clamp(0.30 + stirTarget * 0.6, 0, 0.9) : 0) : 0;
   cursorStrSmooth = lerp(cursorStrSmooth, target, 1 - Math.pow(0.001, dt));
   cageUniforms.uCursorStr.value = cursorStrSmooth;
   if (!pointerSeen || cursorStrSmooth < 0.01) return;
@@ -906,10 +916,10 @@ const pMat = new THREE.ShaderMaterial({
       float ca = cos(ang), sa = sin(ang);
       pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
       // curl-noise advection (mid-morph strongest) + burst spray
-      float curlAmt = (0.14 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.14 = idle internal flow
+      float curlAmt = (0.05 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.05 = idle internal flow
       vec3 curlDisp = curlish(pos, uTime) * curlAmt * (0.25 + aSeed.w * 0.55);
       float curlLen = length(curlDisp);
-      if (curlLen > 0.85) curlDisp *= 0.85 / curlLen; // stability clamp: bounded advection
+      if (curlLen > 0.60) curlDisp *= 0.60 / curlLen; // stability clamp: bounded advection
       pos += curlDisp;
       // cohesion: gentle attraction toward the shared morph-path midpoint,
       // strongest mid-flight — clusters tighten instead of dispersing evenly
@@ -923,8 +933,8 @@ const pMat = new THREE.ShaderMaterial({
       vec3 dir = normalize(vec3(sin(aSeed.x*39.7), cos(aSeed.y*31.3), sin(aSeed.z*47.9)) + vec3(0.0001));
       vec3 radial = normalize(pos + vec3(0.0001, 0.35, 0.0001));
       float burstAmt = uBurst * (0.35 + aSeed.w * 0.85);
-      pos += dir * burstAmt * 0.5 + radial * burstAmt * 0.38;
-      pos.y += uBurst * (0.20 + aSeed.z * 0.45) * smoothstep(0.1, 1.2, position.y); // upward surge
+      pos += dir * burstAmt * 0.32 + radial * burstAmt * 0.25;
+      pos.y += uBurst * (0.10 + aSeed.z * 0.25) * smoothstep(0.1, 1.2, position.y); // upward surge
       // viscous boundary compression (v5): radial overshoot past the cage
       // is absorbed so particles slide tangentially along the boundary
       // and pile up naturally instead of clipping through it.
@@ -936,7 +946,7 @@ const pMat = new THREE.ShaderMaterial({
           // radius compresses, angle advances — particles pile up and
           // redistribute around the boundary instead of clipping through
           float over = rrC - softLim;
-          float targetR = softLim + over * (0.38 - 0.16 * uViscosity);
+          float targetR = softLim + over * (0.16 - 0.05 * uViscosity);
           float slide = over * 0.5;
           float cs = cos(slide), sn = sin(slide);
           vec2 dir2 = pos.xz / max(rrC, 0.0001);
@@ -956,9 +966,15 @@ const pMat = new THREE.ShaderMaterial({
       float gate = smoothstep(1.5, 3.5, tt) * (1.0 - smoothstep(14.0, 18.0, tt));
       float stirF = uStir * smoothstep(1.25, 0.08, distR) * gate;
       vec3 stirDir = normalize(awayV + vec3(0.0001));
-      pos += stirDir * stirF * (0.55 + uStir * 0.85); // high-velocity radial scatter
-      pos += uPtrDir * stirF * 0.55; // stretch along pointer motion: pouring liquid
-      pos += uRayD * stirF * 0.18; // depth stretch along the ray
+      pos += stirDir * stirF * (0.35 + uStir * 0.45); // high-velocity radial scatter
+      pos += uPtrDir * stirF * 0.30; // stretch along pointer motion: pouring liquid
+      pos += uRayD * stirF * 0.10; // depth stretch along the ray
+      // hard post-stir cage clamp: pointer energy can never push the
+      // cloud outside the collision cylinder
+      {
+        float rrS = length(pos.xz);
+        if (rrS > 1.58) pos.xz *= (1.58 + (rrS - 1.58) * 0.15) / max(rrS, 0.0001);
+      }
       // pseudo-normal: radial-from-axis blended with a seed direction
       vec3 sd = normalize(vec3(sin(aSeed.x*40.0), cos(aSeed.y*40.0), sin(aSeed.z*40.0)) + vec3(0.0001));
       vec3 radN = normalize(vec3(pos.x, pos.y * 0.35, pos.z) + vec3(0.0001, 0.25, 0.0001));
@@ -967,7 +983,7 @@ const pMat = new THREE.ShaderMaterial({
       vNormalW = normalize(mat3(modelMatrix) * nLocal);
       // AO approximation: darker toward the axis and the lower body
       float radialD = length(pos.xz);
-      vAO = (0.66 + 0.34 * smoothstep(0.05, 0.95, radialD))
+      vAO = (0.74 + 0.26 * smoothstep(0.05, 0.95, radialD))
           * (0.80 + 0.20 * smoothstep(-1.2, 1.0, pos.y))
           * (0.92 + aSeed.w * 0.16);
       vGlow = clamp(uBurst * (0.45 + aSeed.z * 0.75) + stirF * 2.2 + morphCurve * 0.18 * (0.4 + aSeed.x * 0.6), 0.0, 1.3);
@@ -996,8 +1012,8 @@ const pMat = new THREE.ShaderMaterial({
       float upFacing = clamp(vNormalW.y * 0.5 + 0.5, 0.0, 1.0);
       float topTerm = smoothstep(0.55, 0.98, upFacing);
       lum = clamp(mix(lum, 1.05, topTerm * 0.38 * uHaloLift), 0.0, 1.15);
-      vec3 shadow = vec3(0.30, 0.36, 0.46);
-      vec3 mid = vec3(0.60, 0.67, 0.77);
+      vec3 shadow = vec3(0.40, 0.47, 0.58);
+      vec3 mid = vec3(0.70, 0.76, 0.84);
       vec3 lite = vec3(0.93, 0.96, 1.0);
       vec3 col = mix(shadow, mid, smoothstep(0.02, 0.55, lum));
       col = mix(col, lite, smoothstep(0.52, 1.0, lum));
@@ -1268,7 +1284,7 @@ function switchTo(idx, dir = 1, intensity = 1) {
   gsap.fromTo(plinth.position, { x: dir * 0.45 }, { x: 0, duration: 2.6, ease: 'power3.out', overwrite: 'auto' });
   gsap.fromTo(halo.scale, { x: 1, y: 1, z: 1 }, { x: 1.045, y: 1, z: 1.045, duration: 0.45, yoyo: true, repeat: 1, ease: 'power2.out' });
   gsap.fromTo(haloLight, { intensity: 68 }, { intensity: 40, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
-  gsap.fromTo(haloSpot, { intensity: 115 }, { intensity: 75, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
+  gsap.fromTo(haloSpot, { intensity: 65 }, { intensity: 42, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
   gsap.fromTo(pUniforms.uHaloLift, { value: 1.55 }, { value: 1, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
   // cage hits during the burst are spawned from real sampled contacts
   // in sampleCollisions() — the web only lights where particles arrive
@@ -1408,9 +1424,9 @@ function sampleCollisions(dt) {
         pedestalRingTarget[ri] += Math.exp(-(dxr * dxr + dyr * dyr) * 1.4) * 0.5;
       }
     }
-    if (impactsSpawned < 3 && r > CAGE_R * 0.92 && ly > -1.3 && ly < 2.9) {
+    if (impactsSpawned < 3 && r > CAGE_R * 0.97 && ly > -1.3 && ly < 2.9) {
       const u = ((Math.atan2(wx, wz) / (Math.PI * 2)) + 1) % 1; // match CylinderGeometry UV (x=sinθ, z=cosθ)
-      spawnImpact(u, (ly - CAGE_BOTTOM) / CAGE_H, clamp((r - CAGE_R * 0.92) * 3.2, 0.25, 1));
+      spawnImpact(u, (ly - CAGE_BOTTOM) / CAGE_H, clamp((r - CAGE_R * 0.97) * 4.0, 0.25, 1));
       impactsSpawned++;
     }
   }

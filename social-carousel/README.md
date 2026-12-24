@@ -170,3 +170,29 @@ without replacing working architecture:
    (`sin(r·2.1 − t·0.65 + angular drift)`) so snow/fog visibly flows across the floor;
    a faint square-aligned **dot grid** (back wall + floor plane, distance-fogged)
    restores the scene's scale/depth cues.
+
+## v8 — screenshot-driven corrections (from user captures of the v7 build)
+
+Diagnosis from the captures: halo cropped at the frame top with segments filled in by
+the continuous echo ring/disc; one blown-out white band (spotlight + floor sheen +
+reflection ring) swallowing the disc hierarchy; Voronoi web faintly visible everywhere;
+FBM fog banks reading as blurry smudge bands; morph bursts pluming outside the cylinder;
+side arrows rendering as tiny hooks; particle volume too dark/grey.
+
+- **Halo** — lowered to y=2.30 so the full segmented ellipse sits in frame; echo ring
+  segmented too; glow-disc centre cut (0.22 → 0.08) and opacity down so gaps stay gaps.
+- **Pedestal** — spotlight 75 → 42, rim env down, floor sheen 0.16 → 0.05, halo
+  reflection ring 0.10 → 0.035 (kills the white band). Each disc gains a thin rim
+  edge band (alternating light/groove, rippling with dynamic discs) so all 7
+  boundaries read in top-down view.
+- **Cage** — hover glow removed entirely (drag-only, tighter radius), contact
+  threshold raised with *all* alpha terms behind it, impact spawn threshold raised
+  to 0.97·R so settled corners no longer self-trigger, Voronoi lines thinned.
+- **Particles** — burst spray, surge, curl clamp, and stir/pour strengths reduced;
+  boundary compression tightened and a hard post-stir cage clamp added so bursts and
+  pointer energy stay inside the cylinder; idle internal flow 0.14 → 0.05 (less fuzz);
+  snow shading brightened (shadow/mid lifted, AO floor raised).
+- **Background** — fog-bank opacities cut to ≤0.07 and dome noise halved: matte
+  gradient + FogExp2 carry the atmosphere, no smudge bands.
+- **Arrows** — hairline SVGs redrawn long (72-unit paths) so they render as the
+  reference's extended lines instead of centred hooks after viewBox normalization.
