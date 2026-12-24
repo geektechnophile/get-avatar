@@ -143,3 +143,30 @@ without replacing working architecture:
    `height` broke the normalized aspect); FitMe gallery images load eagerly with
    async decoding (no lazy-load placeholder state) and were validated by decoding
    and XML-parsing all 35 embedded SVG assets.
+
+## v7 — distinct discs, Voronoi cage, flowing idle + pointer pour, segmented halo, dot grid
+
+1. **Pedestal** — 7 discs now read as 7: wider radius spread (3.55 → 1.94), alternating
+   per-disc side/cap tones with separate cap materials, gentler radial fog wash.
+   Numbered innermost → outermost: discs 1–2 (inner pair) and disc 7 (outermost)
+   are static (amp 0); discs 3–6 (four middle) carry ~3× larger ripple amplitude with a
+   second harmonic and radial swell, fed by velocity-aware proximity (morph velocity +
+   rotation velocity + sampled density).
+2. **Cage topology** — the square `fract()` grid is replaced by a true **Voronoi**
+   field (F2−F1 edge distance over jittered feature points, wrapped seamlessly around
+   the cylinder). Nodes sit at feature points. Zero base alpha and the contact
+   threshold are unchanged — invisible until particles hit.
+3. **Particles** — idle drift raised to 0.14 rad/s and settled shapes now have a base
+   internal curl-flow term, so the cloud continuously circulates at rest. Pointer stir:
+   wider/faster gate (the old gate excluded the sculpture entirely at portrait camera
+   distances), stronger radial scatter, plus stretch along the smoothed pointer-velocity
+   direction (`uPtrDir`) and along the ray — the "pouring liquid" response. Bursts surge
+   upward from the upper body and rebound with damping off both a ceiling (local
+   y=2.05) and the floor.
+4. **Halo** — core and glow are now **three rotating segmented arcs** (`cos(3θ)` mask
+   scrolling with time, distinct gaps) instead of one continuous ring; the glow disc
+   segments with them.
+5. **Atmosphere** — floor fog rings now carry a slow convective ripple
+   (`sin(r·2.1 − t·0.65 + angular drift)`) so snow/fog visibly flows across the floor;
+   a faint square-aligned **dot grid** (back wall + floor plane, distance-fogged)
+   restores the scene's scale/depth cues.

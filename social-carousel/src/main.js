@@ -370,7 +370,8 @@ function addPedestalRipple(mat, amp, freq, phase, proxUniform) {
     shader.uniforms.uPedProxRing = proxUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uPedTime;\nuniform float uPedProxRing;')
-      .replace('#include <project_vertex>', `{\n  float pedR = length(position.xz);\n  float pedGate = smoothstep(0.15, 1.1, pedR);\n  float pedWave = sin(pedR * ${freq.toFixed(2)} - uPedTime * 3.4 + ${phase.toFixed(2)});\n  transformed.y += pedWave * ${amp.toFixed(4)} * uPedProxRing * pedGate;\n  transformed.xz *= 1.0 + sin(pedR * ${(freq * 0.7).toFixed(2)} - uPedTime * 2.6 + ${(phase + 1.1).toFixed(2)}) * ${(amp * 0.45).toFixed(4)} * uPedProxRing * pedGate;\n}\n#include <project_vertex>`);
+      .replace('#include <project_vertex>', `{\n  float pedR = length(position.xz);\n  float pedGate = smoothstep(0.15, 1.1, pedR);\n  float pedWave = sin(pedR * ${freq.toFixed(2)} - uPedTime * 3.4 + ${phase.toFixed(2)});\n  transformed.y += pedWave * ${amp.toFixed(4)} * uPedProxRing * pedGate;
+  transformed.y += sin(pedR * ${(freq * 1.7).toFixed(2)} - uPedTime * 5.1 + ${(phase * 1.7).toFixed(2)}) * ${(amp * 0.35).toFixed(4)} * uPedProxRing * pedGate;\n  transformed.xz *= 1.0 + sin(pedR * ${(freq * 0.7).toFixed(2)} - uPedTime * 2.6 + ${(phase + 1.1).toFixed(2)}) * ${(amp * 0.85).toFixed(4)} * uPedProxRing * pedGate;\n}\n#include <project_vertex>`);
   };
   mat.customProgramCacheKey = () => `ped-ripple-${amp}-${freq}-${phase}` + (prevKey ? '-' + prevKey() : '');
   return mat;
@@ -410,21 +411,36 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     roughnessMap: plinthTopTex, bumpMap: plinthTopTex, bumpScale: 0.04,
   }), 1.45, 2.7, 0.55);
   // v5: hierarchy of 7 nested rings stepping up to the plinth top (y=-1.24)
+  // v7 hierarchy (numbered innermost -> outermost): discs 1-2 (inner pair)
+  // static, discs 3-6 (four middle) dynamic, disc 7 (outermost) static.
+  // Distinctness comes from wider spacing plus alternating cap/side tones.
   const defs = [
-    { r: 3.45, y: -1.560 }, { r: 3.12, y: -1.515 }, { r: 2.82, y: -1.470 }, { r: 2.54, y: -1.425 },
-    { r: 2.28, y: -1.380 }, { r: 2.04, y: -1.335 }, { r: 1.82, y: -1.290 },
+    { r: 3.55, y: -1.560 }, { r: 3.24, y: -1.515 }, { r: 2.94, y: -1.470 }, { r: 2.66, y: -1.425 },
+    { r: 2.40, y: -1.380 }, { r: 2.16, y: -1.335 }, { r: 1.94, y: -1.290 },
   ];
+  const discSideCols = [0x67707f, 0x525b68, 0x71808f, 0x5d6673, 0x7a8696, 0x646e7b, 0x707a89];
   defs.forEach((d, i) => {
     const sideMat = sideBase.clone();
-    sideMat.roughness = i % 2 ? 0.30 : 0.52; // alternate satin / matte rings
-    radialFogFade(sideMat, 2.0, 5.8, 0.8);
+    sideMat.color.set(discSideCols[i]);
+    sideMat.roughness = i % 2 ? 0.28 : 0.55; // alternate satin / matte discs
+    radialFogFade(sideMat, 2.0, 6.2, 0.65);
     pedestalRingRadii.push(d.r); pedestalRingTops.push(d.y + 0.05);
     const proxU = { value: 0 }; pedestalRingUniforms[i] = proxU;
-    if (i >= 1 && i <= 4) addPedestalRipple(sideMat, 0.020 + (i % 2) * 0.008, 6.5 - i * 0.7, i * 1.37, proxU); // rings 2–5 dynamic
-    const m = new THREE.Mesh(
-      new THREE.CylinderGeometry(d.r, d.r, 0.1, 72),
-      i === defs.length - 1 ? [sideMat, topMat, sideMat] : sideMat
-    );
+    const amp = [0, 0.055, 0.072, 0.064, 0.052, 0, 0][i]; // middle four discs only
+    if (amp > 0) addPedestalRipple(sideMat, amp, 6.5 - i * 0.7, i * 1.37, proxU);
+    let mats = sideMat;
+    if (i === defs.length - 1) {
+      mats = [sideMat, topMat, sideMat]; // innermost disc keeps the frost top
+    } else {
+      const capMat = new THREE.MeshStandardMaterial({
+        color: i % 2 ? 0x99a4b3 : 0x7e8896, roughness: i % 2 ? 0.34 : 0.52,
+        metalness: 0.06, envMapIntensity: 0.65,
+      });
+      radialFogFade(capMat, Math.max(1.2, d.r - 1.0), d.r + 1.7, 0.5);
+      if (amp > 0) addPedestalRipple(capMat, amp, 6.5 - i * 0.7, i * 1.37, proxU);
+      mats = [sideMat, capMat, sideMat];
+    }
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(d.r, d.r, 0.1, 72), mats);
     m.position.y = d.y; plinth.add(m);
   });
   const blobTex = radialTexture(256, (g, s) => {
@@ -478,11 +494,11 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
    and the particles' top-down directional term, so the lighting is
    motivated by a visible source. */
 const haloMats = [];
-function haloRingMaterial(radius, tube, intensity, opacity) {
+function haloRingMaterial(radius, tube, intensity, opacity, seg = 0) {
   const m = new THREE.ShaderMaterial({
     uniforms: {
       uIntensity: { value: intensity }, uOpacity: { value: opacity },
-      uRadius: { value: radius }, uTube: { value: tube }, uTime: { value: 0 },
+      uRadius: { value: radius }, uTube: { value: tube }, uTime: { value: 0 }, uSeg: { value: seg },
     },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     vertexShader: /* glsl */`
@@ -495,7 +511,7 @@ function haloRingMaterial(radius, tube, intensity, opacity) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
-      uniform float uIntensity, uOpacity, uRadius, uTube, uTime;
+      uniform float uIntensity, uOpacity, uRadius, uTube, uTime, uSeg;
       varying vec3 vNormalV; varying vec3 vViewDir; varying vec3 vLocal;
       void main(){
         vec3 V = normalize(vViewDir);
@@ -503,10 +519,17 @@ function haloRingMaterial(radius, tube, intensity, opacity) {
         float fres = pow(1.0 - abs(dot(N, V)), 2.0);
         float radial = abs(length(vLocal.xy) - uRadius) / max(uTube, 0.001);
         float fall = exp(-radial * radial * 1.35);
+        // segmented arcs (v7): three rotating arc segments with distinct
+        // gaps, instead of one continuous smooth ring
+        float segMask = 1.0;
+        if (uSeg > 0.5) {
+          float ang = atan(vLocal.y, vLocal.x) + uTime * 0.4;
+          segMask = smoothstep(-0.62, -0.38, cos(3.0 * ang));
+        }
         float pulse = 1.0 + 0.05 * sin(uTime * 1.7);
-        float intensity = uIntensity * (0.72 + 0.7 * fres) * fall * pulse;
+        float intensity = uIntensity * (0.72 + 0.7 * fres) * fall * pulse * segMask;
         vec3 col = vec3(0.94, 0.98, 1.05) * intensity;
-        gl_FragColor = vec4(col, clamp(fall * uOpacity * (0.55 + 0.45 * fres), 0.0, 1.0));
+        gl_FragColor = vec4(col, clamp(fall * uOpacity * (0.55 + 0.45 * fres) * segMask, 0.0, 1.0));
       }`,
   });
   haloMats.push(m);
@@ -514,9 +537,9 @@ function haloRingMaterial(radius, tube, intensity, opacity) {
 }
 const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
 {
-  const core = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.07, 18, 160), haloRingMaterial(2.05, 0.07, 6.4, 1.0));
+  const core = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.07, 18, 160), haloRingMaterial(2.05, 0.07, 6.4, 1.0, 1));
   core.rotation.x = Math.PI / 2; halo.add(core);
-  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.30, 18, 160), haloRingMaterial(2.05, 0.30, 1.8, 0.70));
+  const glow = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.30, 18, 160), haloRingMaterial(2.05, 0.30, 1.8, 0.70, 1));
   glow.rotation.x = Math.PI / 2; halo.add(glow);
   const echo = new THREE.Mesh(new THREE.TorusGeometry(1.58, 0.022, 12, 140), haloRingMaterial(1.58, 0.022, 0.9, 0.55));
   echo.rotation.x = Math.PI / 2; echo.position.y = -0.05; halo.add(echo);
@@ -534,7 +557,9 @@ const halo = new THREE.Group(); halo.position.y = 2.52; stageGroup.add(halo);
         float centre = exp(-r * r * 0.55) * 0.22;
         float pulse = 1.0 + 0.05 * sin(uTime * 1.7);
         vec3 col = vec3(0.92, 0.97, 1.04) * 2.0 * pulse;
-        gl_FragColor = vec4(col, (ring * 0.55 + centre) * uOpacity);
+        float segAng = atan(vLocal.y, vLocal.x) + uTime * 0.4;
+        float segMask = smoothstep(-0.62, -0.38, cos(3.0 * segAng));
+        gl_FragColor = vec4(col, (ring * segMask * 0.55 + centre) * uOpacity);
       }`,
   });
   haloMats.push(discMat);
@@ -565,27 +590,32 @@ const cone = new THREE.Mesh(
   })
 );
 cone.position.y = 0.44; stageGroup.add(cone);
+const fogRingMats = [];
 /* horizontal fog-depth rings (v4): radial bands lying on the floor at
    increasing radii — atmospheric depth with no vertical plane edges. */
 {
   const ringMat = (inner, outer, op) => new THREE.ShaderMaterial({
     uniforms: {
       uFogColor: { value: FOG_COLOR }, uOpacity: { value: op },
-      uInner: { value: inner }, uOuter: { value: outer },
+      uInner: { value: inner }, uOuter: { value: outer }, uTime: { value: 0 },
     },
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
     fragmentShader: /* glsl */`
-      uniform vec3 uFogColor; uniform float uOpacity, uInner, uOuter;
+      uniform vec3 uFogColor; uniform float uOpacity, uInner, uOuter, uTime;
       varying vec3 vP;
       void main(){
         float r = length(vP.xy);
-        float a = smoothstep(uInner, uInner + 1.4, r) * (1.0 - smoothstep(uOuter - 1.8, uOuter, r)) * uOpacity;
+        float ang = atan(vP.y, vP.x);
+        // convective snow ripple: slow radial waves drifting across the floor
+        float ripple = 0.72 + 0.28 * sin(r * 2.1 - uTime * 0.65 + sin(ang * 3.0 + uTime * 0.18) * 1.4);
+        float a = smoothstep(uInner, uInner + 1.4, r) * (1.0 - smoothstep(uOuter - 1.8, uOuter, r)) * uOpacity * ripple;
         gl_FragColor = vec4(uFogColor, a);
       }`,
   });
   [[5.5, 10, 0.10, -1.585], [10, 17, 0.16, -1.59], [17, 28, 0.22, -1.595]].forEach(([inner, outer, op, y]) => {
     const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 72), ringMat(inner, outer, op));
+    fogRingMats.push(ring.material);
     ring.rotation.x = -Math.PI / 2; ring.position.y = y; ring.renderOrder = 1;
     stageGroup.add(ring);
   });
@@ -669,9 +699,29 @@ const cage = new THREE.Mesh(
       uniform float uImpAge[16];
       uniform vec2 uCursorPos; uniform float uCursorStr;
       varying vec2 vUvC; varying vec3 vN; varying vec3 vV;
+      vec2 hash2(vec2 p){
+        p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
+        return fract(sin(p) * 43758.5453);
+      }
       void main(){
-        vec2 g = abs(fract(vUvC * vec2(56.0, 24.0)) - 0.5);
-        float line = smoothstep(0.44, 0.5, max(g.x, g.y));
+        // organic Voronoi web (v7): F2-F1 edge distance over jittered
+        // feature points, wrapped seamlessly around the cylinder.
+        vec2 vp = vec2(vUvC.x * 52.0, vUvC.y * 22.0);
+        vec2 vIp = floor(vp);
+        float f1 = 8.0; float f2 = 8.0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 cell = vIp + vec2(float(i), float(j));
+          vec2 cw = vec2(mod(cell.x, 52.0), cell.y);
+          vec2 pt = cw + hash2(cw);
+          vec2 dvv = pt - vp;
+          dvv.x -= 52.0 * floor(dvv.x / 52.0 + 0.5); // wrap around the seam
+          float dist = dot(dvv, dvv);
+          if (dist < f1) { f2 = f1; f1 = dist; } else if (dist < f2) { f2 = dist; }
+        }
+        float edgeLag = sqrt(f2) - sqrt(f1);
+        float vfw = fwidth(edgeLag) * 1.5 + 0.015;
+        float line = 1.0 - smoothstep(0.0, vfw * 2.2, edgeLag);
+        float nodeMask = smoothstep(0.22, 0.05, sqrt(f1));
         float glow = 0.0;
         for (int i = 0; i < 16; i++) {
           float str = uImpStr[i];
@@ -688,10 +738,7 @@ const cage = new THREE.Mesh(
         cdu = cdu - floor(cdu + 0.5);
         vec2 cdv = vec2(cdu * 3.1, (vUvC.y - uCursorPos.y) * 1.15);
         float cursorGlow = uCursorStr * exp(-dot(cdv, cdv) * 60.0);
-        // graph nodes at web intersections flare with the contact field
-        vec2 cellF = fract(vUvC * vec2(56.0, 24.0));
-        float nodeEdge = min(min(cellF.x, 1.0 - cellF.x), min(cellF.y, 1.0 - cellF.y));
-        float nodeMask = smoothstep(0.20, 0.04, nodeEdge);
+        // graph nodes flare with the contact field (nodeMask from Voronoi)
         float contact = glow + cursorGlow;
         // base web opacity is 0.0 — alpha comes only from contact zones
         float contactVis = smoothstep(0.015, 0.12, contact); // hard threshold: no permanent grid
@@ -766,6 +813,24 @@ const dust = (() => {
   scene.add(pts); return pts;
 })();
 
+/* spatial dot grid (v7): faint square-aligned dots on the back wall and
+   floor plane give the chamber scale and vertical depth; scene fog fades
+   them with distance. Static by design — the atmosphere moves, the grid
+   is the measuring ruler. */
+{
+  const pts = [];
+  for (let x = -12; x <= 12.01; x += 0.75) for (let y = -1.5; y <= 6.51; y += 0.75) pts.push(x, y, -10);
+  for (let x = -10; x <= 10.01; x += 0.75) for (let z = -10; z <= 6.01; z += 0.75) {
+    if (Math.hypot(x, z) > 3.8) pts.push(x, -1.608, z);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const dots = new THREE.Points(g, new THREE.PointsMaterial({
+    color: 0xe8f0f8, size: 0.05, transparent: true, opacity: 0.16, depthWrite: false,
+  }));
+  scene.add(dots);
+}
+
 /* ---------------- GPU particle morph system (lit, v2) ---------------- */
 const sculpture = new THREE.Group(); sculpture.position.y = 0.08; scene.add(sculpture);
 const pGeo = new THREE.BufferGeometry();
@@ -793,6 +858,7 @@ const pUniforms = {
   uCohesion: { value: FLUID.cohesion },
   uCurlGain: { value: FLUID.curlGain },
   uMorphVel: { value: 0 }, // morph spring velocity, fed from the CPU solver
+  uPtrDir: { value: new THREE.Vector3(1, 0, 0) }, // pointer velocity dir (local)
 };
 const pMat = new THREE.ShaderMaterial({
   uniforms: pUniforms, transparent: true, depthWrite: false,
@@ -800,7 +866,7 @@ const pMat = new THREE.ShaderMaterial({
     attribute vec3 aTarget;
     attribute vec4 aSeed;
     uniform float uTime, uMorph, uBurst, uStir, uScale, uSize, uViscosity, uCohesion, uCurlGain, uMorphVel;
-    uniform vec3 uRayO, uRayD;
+    uniform vec3 uRayO, uRayD, uPtrDir;
     varying float vShade, vGlow, vY, vAO, vDepth;
     varying vec3 vNormal;
     varying vec3 vNormalW;
@@ -840,7 +906,7 @@ const pMat = new THREE.ShaderMaterial({
       float ca = cos(ang), sa = sin(ang);
       pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
       // curl-noise advection (mid-morph strongest) + burst spray
-      float curlAmt = (uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain;
+      float curlAmt = (0.14 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.14 = idle internal flow
       vec3 curlDisp = curlish(pos, uTime) * curlAmt * (0.25 + aSeed.w * 0.55);
       float curlLen = length(curlDisp);
       if (curlLen > 0.85) curlDisp *= 0.85 / curlLen; // stability clamp: bounded advection
@@ -858,6 +924,7 @@ const pMat = new THREE.ShaderMaterial({
       vec3 radial = normalize(pos + vec3(0.0001, 0.35, 0.0001));
       float burstAmt = uBurst * (0.35 + aSeed.w * 0.85);
       pos += dir * burstAmt * 0.5 + radial * burstAmt * 0.38;
+      pos.y += uBurst * (0.20 + aSeed.z * 0.45) * smoothstep(0.1, 1.2, position.y); // upward surge
       // viscous boundary compression (v5): radial overshoot past the cage
       // is absorbed so particles slide tangentially along the boundary
       // and pile up naturally instead of clipping through it.
@@ -876,7 +943,9 @@ const pMat = new THREE.ShaderMaterial({
           pos.xz = vec2(dir2.x * cs - dir2.y * sn, dir2.x * sn + dir2.y * cs) * targetR;
         }
         float floorLim = -1.30;
-        if (pos.y < floorLim) pos.y = floorLim + (pos.y - floorLim) * 0.30;
+        if (pos.y < floorLim) pos.y = floorLim + (floorLim - pos.y) * 0.40; // damped rebound off the floor
+        float ceilLim = 2.05;
+        if (pos.y > ceilLim) pos.y = ceilLim - (pos.y - ceilLim) * 0.45; // damped rebound off the ceiling
       }
       // radial stir from the pointer ray (closest point on the ray line)
       vec3 rel = pos - uRayO;
@@ -884,9 +953,12 @@ const pMat = new THREE.ShaderMaterial({
       vec3 closest = uRayO + uRayD * tt;
       vec3 awayV = pos - closest;
       float distR = length(awayV);
-      float gate = smoothstep(3.5, 5.5, tt) * (1.0 - smoothstep(9.5, 11.5, tt));
-      float stirF = uStir * smoothstep(0.85, 0.05, distR) * gate;
-      pos += normalize(awayV + vec3(0.0001)) * stirF * 0.4;
+      float gate = smoothstep(1.5, 3.5, tt) * (1.0 - smoothstep(14.0, 18.0, tt));
+      float stirF = uStir * smoothstep(1.25, 0.08, distR) * gate;
+      vec3 stirDir = normalize(awayV + vec3(0.0001));
+      pos += stirDir * stirF * (0.55 + uStir * 0.85); // high-velocity radial scatter
+      pos += uPtrDir * stirF * 0.55; // stretch along pointer motion: pouring liquid
+      pos += uRayD * stirF * 0.18; // depth stretch along the ray
       // pseudo-normal: radial-from-axis blended with a seed direction
       vec3 sd = normalize(vec3(sin(aSeed.x*40.0), cos(aSeed.y*40.0), sin(aSeed.z*40.0)) + vec3(0.0001));
       vec3 radN = normalize(vec3(pos.x, pos.y * 0.35, pos.z) + vec3(0.0001, 0.25, 0.0001));
@@ -898,7 +970,7 @@ const pMat = new THREE.ShaderMaterial({
       vAO = (0.66 + 0.34 * smoothstep(0.05, 0.95, radialD))
           * (0.80 + 0.20 * smoothstep(-1.2, 1.0, pos.y))
           * (0.92 + aSeed.w * 0.16);
-      vGlow = clamp(uBurst * (0.45 + aSeed.z * 0.75) + stirF * 1.5 + morphCurve * 0.18 * (0.4 + aSeed.x * 0.6), 0.0, 1.3);
+      vGlow = clamp(uBurst * (0.45 + aSeed.z * 0.75) + stirF * 2.2 + morphCurve * 0.18 * (0.4 + aSeed.x * 0.6), 0.0, 1.3);
       vShade = aSeed.w;
       vY = clamp(pos.y * 0.45 + 0.5, 0.0, 1.0);
       vec4 mv = modelViewMatrix * vec4(pos, 1.0);
@@ -1227,6 +1299,9 @@ let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0, downT = 0;
 let rotVel = 0, stirTarget = 0, lastDragDx = 0;
 let pointerSeen = false;
 const pointerNDC = new THREE.Vector2(0, 0);
+const prevPointerNDC = new THREE.Vector2(0, 0);
+const ptrVel = new THREE.Vector2(0, 0);
+const _camRight = new THREE.Vector3(), _camUp = new THREE.Vector3(), _ptrWorld = new THREE.Vector3();
 const raycaster = new THREE.Raycaster();
 function updatePointerNDC(clientX, clientY) {
   const r = stage.getBoundingClientRect();
@@ -1243,14 +1318,14 @@ stage.addEventListener('pointerdown', (e) => {
 });
 stage.addEventListener('pointermove', (e) => {
   updatePointerNDC(e.clientX, e.clientY);
-  if (!dragging) { stirTarget = 0.35; return; }
+  if (!dragging) { stirTarget = 0.5; return; }
   const dx = e.clientX - lastX, dy = e.clientY - lastY;
   lastX = e.clientX; lastY = e.clientY;
   lastDragDx = lerp(lastDragDx, dx, 0.5);
   sculpture.rotation.y += dx * 0.006;
   sculpture.rotation.x = clamp(sculpture.rotation.x + dy * 0.003, -0.45, 0.5);
   rotVel = lerp(rotVel, dx * 0.09, 0.45);
-  stirTarget = clamp(Math.abs(dx) * 0.06 + Math.abs(dy) * 0.03, 0.15, 1);
+  stirTarget = clamp(Math.abs(dx) * 0.10 + Math.abs(dy) * 0.05, 0.15, 1);
 });
 function endDrag(e) {
   if (!dragging) return;
@@ -1339,7 +1414,9 @@ function sampleCollisions(dt) {
       impactsSpawned++;
     }
   }
-  pedestalProxTarget = clamp(nearEnergy * 0.06 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.35, 0, 1);
+  pedestalProxTarget = clamp(
+    nearEnergy * 0.06 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.35
+    + clamp(Math.abs(morphSpring.v) * 0.10 + Math.abs(rotVel) * 0.30, 0, 0.6) + 0.10, 0, 1);
   for (let ri = 1; ri <= 4; ri++) {
     const density = clamp(pedestalRingTarget[ri] * 0.035, 0, 1);
     pedestalRingTarget[ri] = clamp(density * 0.75 + pedestalProxTarget * 0.45, 0, 1);
@@ -1399,7 +1476,7 @@ function animate(now) {
 
   // rotation: idle drift + drag inertia decay
   if (!dragging) {
-    sculpture.rotation.y += rotVel * dt + (REDUCED ? 0 : 0.055 * dt);
+    sculpture.rotation.y += rotVel * dt + (REDUCED ? 0 : 0.14 * dt);
     sculpture.rotation.x = lerp(sculpture.rotation.x, 0, 1 - Math.pow(0.02, dt));
     rotVel *= Math.pow(0.06, dt);
   }
@@ -1410,6 +1487,15 @@ function animate(now) {
     const inv = new THREE.Matrix4().copy(sculpture.matrixWorld).invert();
     pUniforms.uRayO.value.copy(raycaster.ray.origin).applyMatrix4(inv);
     pUniforms.uRayD.value.copy(raycaster.ray.direction).transformDirection(inv);
+    // pointer velocity (NDC/s) -> sculpture-local direction for liquid stretch
+    const invDt = 1 / Math.max(dt, 1e-3);
+    ptrVel.x = lerp(ptrVel.x, clamp((pointerNDC.x - prevPointerNDC.x) * invDt, -6, 6), 0.35);
+    ptrVel.y = lerp(ptrVel.y, clamp((pointerNDC.y - prevPointerNDC.y) * invDt, -6, 6), 0.35);
+    prevPointerNDC.copy(pointerNDC);
+    _camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    _camUp.setFromMatrixColumn(camera.matrixWorld, 1);
+    _ptrWorld.set(0, 0, 0).addScaledVector(_camRight, ptrVel.x).addScaledVector(_camUp, ptrVel.y);
+    if (_ptrWorld.lengthSq() > 1e-6) pUniforms.uPtrDir.value.copy(_ptrWorld.normalize()).transformDirection(inv);
   } else {
     pUniforms.uRayO.value.set(999, 999, 999);
   }
@@ -1446,6 +1532,7 @@ function animate(now) {
   dust.position.y = Math.sin(now * 0.0002) * 0.12;
   haloMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
   fogBankMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
+  fogRingMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
   if (!gsap.isTweening(haloLight)) haloLight.intensity = 40 + Math.sin(now * 0.0011) * 2.5;
 
   composer.render();
