@@ -187,8 +187,7 @@ export class Experience {
 
     await this.step(100, 'Ready');
     this.resize();
-    this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(this.canvas.parentElement ?? document.body);
+    addEventListener('resize', this.onResize);
     this.bindPointer();
     addEventListener('keydown', this.onKey);
     this.introStartedAt = performance.now() / 1000;
@@ -370,7 +369,7 @@ export class Experience {
     const quad = new THREE.Mesh(tri, this.postMat);
     quad.frustumCulled = false;
     this.postScene.add(quad);
-    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4, type: THREE.HalfFloatType });
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4 });   // byte target: MSAA half-float framebuffers silently fail on some GPUs
     this.postMat.uniforms.tDiffuse.value = this.rt.texture;
   }
 
@@ -795,12 +794,18 @@ export class Experience {
     cv.addEventListener('pointerdown', () => { if (!this.introDone && performance.now() / 1000 - this.introStartedAt > 0.7) this.skipIntro(); });
   }
 
+  private onResize = () => this.resize();
+
   private resize() {
-    const parent = this.canvas.parentElement;
-    const w = parent?.clientWidth || innerWidth, h = parent?.clientHeight || innerHeight;
+    // The canvas is position:fixed inset-0 — its parent is the 1700vh scroll track,
+    // whose height must NEVER size the framebuffer (it overflows the GPU max texture
+    // size and renders black). Always size to the viewport.
+    const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
-    this.rt.setSize(Math.floor(w * this.pr), Math.floor(h * this.pr));
-    (this.postMat.uniforms.uRes as THREE.IUniform).value.set(w * this.pr, h * this.pr);
+    const maxTex = this.renderer.capabilities.maxTextureSize;
+    const rtW = Math.min(Math.floor(w * this.pr), maxTex), rtH = Math.min(Math.floor(h * this.pr), maxTex);
+    this.rt.setSize(rtW, rtH);
+    (this.postMat.uniforms.uRes as THREE.IUniform).value.set(rtW, rtH);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -808,6 +813,7 @@ export class Experience {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    removeEventListener('resize', this.onResize);
     this.ro?.disconnect();
     removeEventListener('keydown', this.onKey);
     this.scene.traverse((o) => {
