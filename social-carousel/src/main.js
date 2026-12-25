@@ -26,11 +26,10 @@
       selector shifts with rotation/morph momentum.
    9. Audio — whoosh intensity ∝ drag velocity, settle chime, and
       master lowpass brightness follows burst/stir energy.
-   10. v11 avatar noise oscillation — settled particles oscillate in a
-      fixed small volume around their home anchor under a coherent
-      noise field + per-particle micro phase (edge-tapered, hard-capped,
-      settled-gated), with a travelling brightness shimmer; the
-      silhouette shimmers but stays distinct.
+   10. v12 unified-noise breathing + auto-rotate — one scalar 3D noise
+      field displaces every settled particle along its shared
+      pseudo-normal (bounded, settled-gated, edge-tapered), and the
+      sculpture auto-rotates continuously with frontal-dwell shaping.
    ============================================================ */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1004,8 +1003,8 @@ let pSeedData = null;
 // turbulence gain and momentum trail. Mirrored into shader uniforms.
 const FLUID = {
   viscosity: 0.55, cohesion: 0.35, damping: 0.98, curlGain: 1.0, momentum: 0.5,
-  noiseOsc: 0.038,    // v11: settled noise-oscillation amplitude, world units (hard-capped in shader)
-  noiseShimmer: 1.0,  // v11: travelling brightness / point-size shimmer gain
+  noiseOsc: 0.05,     // v12: unified-noise breathing amplitude along the normal, world units
+  noiseShimmer: 1.0,  // v12: breathing-synced brightness / point-size gain (same noise field)
 };
 const pUniforms = {
   uTime: { value: 0 }, uMorph: { value: 1 }, uBurst: { value: 0 },
@@ -1059,19 +1058,29 @@ const pMat = new THREE.ShaderMaterial({
       vec3 c2 = curlOf(p * 2.6 + vec3(3.7), t * 1.6);
       return normalize(c1 * 0.20 + c2 * 0.07 + vec3(0.001));
     }
-    // Coherent trig-noise vector field (v11): sampled at the anchor
-    // position (no per-particle seed offset), so neighbours displace
-    // together and the surface texture crawls organically instead of
-    // points scattering independently. Each component is a sine in
-    // [-1, 1]; scaled by 1/sqrt(3) the vector length is <= 1, which is
-    // what makes the oscillation volume strictly bounded.
-    vec3 noiseField(vec3 p, float t){
-      vec3 q = p * 1.85;
-      return vec3(
-        sin(q.y * 1.65 + t * 1.15 + 1.7 * sin(q.z * 1.25 - t * 0.85)),
-        sin(q.z * 1.45 - t * 0.95 + 1.7 * sin(q.x * 1.15 + t * 0.70)),
-        sin(q.x * 1.80 + t * 0.80 + 1.7 * sin(q.y * 1.35 - t * 0.65))
-      ) * 0.57735;
+    // Unified 3D noise field (v12): ONE scalar noise drives every
+    // particle simultaneously. Value-noise FBM sampled at the anchor
+    // position, centred to [-1, 1]; the single returned value both
+    // displaces the point along its normal and (via vShimmer) modulates
+    // its brightness, so swelling patches brighten as they expand and
+    // sinking patches dim -- a volume-wide breathing wave.
+    float hash31(vec3 p){
+      p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.37));
+      p *= 17.0;
+      return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+    }
+    float vnoise3(vec3 x){
+      vec3 i = floor(x); vec3 f = fract(x);
+      f = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(mix(hash31(i + vec3(0.0, 0.0, 0.0)), hash31(i + vec3(1.0, 0.0, 0.0)), f.x),
+            mix(hash31(i + vec3(0.0, 1.0, 0.0)), hash31(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+        mix(mix(hash31(i + vec3(0.0, 0.0, 1.0)), hash31(i + vec3(1.0, 0.0, 1.0)), f.x),
+            mix(hash31(i + vec3(0.0, 1.0, 1.0)), hash31(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+    }
+    float noise3(vec3 x){
+      float v = 0.55 * vnoise3(x) + 0.30 * vnoise3(x * 2.13 + 5.2) + 0.15 * vnoise3(x * 4.41 + 9.1);
+      return v * 2.0 - 1.0; // centred [-1, 1]
     }
     void main(){
       // per-particle staggered smootherstep: delayed springs, no straight shots
@@ -1083,9 +1092,16 @@ const pMat = new THREE.ShaderMaterial({
       float ang = (uBurst * 2.3 + morphCurve * 1.35) * (aSeed.x - 0.35) * (0.75 + uViscosity * 0.5);
       float ca = cos(ang), sa = sin(ang);
       pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
-      vec3 anchor = pos; // v11: settled home point; oscillation stays bounded around this
+      vec3 anchor = pos; // v12: settled home point; breathing oscillates around this
+      // pseudo-normal shared by breathing displacement (below) and
+      // shading: radial-from-axis blended with a seed direction,
+      // evaluated once at the anchor (filled volumes have no true
+      // surface normals, so one consistent approximation serves both).
+      vec3 sd = normalize(vec3(sin(aSeed.x*40.0), cos(aSeed.y*40.0), sin(aSeed.z*40.0)) + vec3(0.0001));
+      vec3 radN = normalize(vec3(anchor.x, anchor.y * 0.35, anchor.z) + vec3(0.0001, 0.25, 0.0001));
+      vec3 nLocal = normalize(mix(radN, sd, 0.45));
       // curl-noise advection (mid-morph strongest) + burst spray
-      float curlAmt = (0.028 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.028 = faint idle flow (v11 oscillation carries settled motion)
+      float curlAmt = (0.028 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.028 = faint idle flow (v12 breathing carries settled motion)
       vec3 curlDisp = curlish(pos, uTime) * curlAmt * (0.25 + aSeed.w * 0.55);
       float curlLen = length(curlDisp);
       if (curlLen > 0.60) curlDisp *= 0.60 / curlLen; // stability clamp: bounded advection
@@ -1104,38 +1120,26 @@ const pMat = new THREE.ShaderMaterial({
       float burstAmt = uBurst * (0.35 + aSeed.w * 0.85);
       pos += dir * burstAmt * 0.32 + radial * burstAmt * 0.25;
       pos.y += uBurst * (0.10 + aSeed.z * 0.25) * smoothstep(0.1, 1.2, position.y); // upward surge
-      // --- bounded noise oscillation (v11) ---
-      // Settled particles oscillate within a fixed small volume around
-      // their home anchor: a coherent noise-field sway (sampled at the
-      // anchor, so clusters move together) plus a per-particle micro
-      // oscillation along its seed direction. The displacement is a
-      // stateless function of (anchor, t) -- no integration, no drift --
-      // and is hard-capped, so the silhouette can shimmer but never
-      // wander. Gated to the settled state (per-particle arrival te,
-      // faded by morph-curve / burst / stir) and tapered near the outer
-      // surface (centre-distance > ~1.0) so edges stay crisp. Applied
-      // before the cage boundary compression below, so even this term
-      // is absorbed at the cylinder wall.
+      // --- unified-noise breathing along the normal (v12) ---
+      // The single scalar noise3 value at this particle's anchor moves
+      // it along its shared pseudo-normal: positive = swell outward,
+      // negative = sink inward. Neighbours share nearly the same noise
+      // value, so coherent patches breathe across the whole volume;
+      // displacement is bounded by uNoiseAmp (noise in [-1, 1]) and is
+      // a stateless function of (anchor, t) -- points oscillate around
+      // their rest positions and can never drift away. Settled gate +
+      // edge taper retained (silhouette-safe); applied before the cage
+      // boundary compression below. The same noise value feeds
+      // vShimmer, coupling brightness to the breathing wave.
       float settledP = smoothstep(0.80, 0.98, te);
-      float oscGate = settledP
+      float breathGate = settledP
         * (1.0 - clamp(morphCurve, 0.0, 1.0) * 0.85)
         * (1.0 - clamp(uBurst, 0.0, 1.0) * 0.85)
         * (1.0 - clamp(uStir, 0.0, 1.0) * 0.55);
       float edgeTaper = 1.0 - 0.55 * smoothstep(1.02, 1.55, length(anchor));
-      float microPhase = uTime * (1.6 + aSeed.x * 2.4) + aSeed.y * 6.2831;
-      vec3 oscCoherent = noiseField(anchor, uTime * 0.85) * (uNoiseAmp * 0.72);
-      vec3 oscMicro = dir * (sin(microPhase) * uNoiseAmp * 0.42 * (0.55 + aSeed.w * 0.65));
-      vec3 oscDisp = (oscCoherent + oscMicro) * oscGate * edgeTaper;
-      float oscLen = length(oscDisp);
-      float oscMax = uNoiseAmp * 1.15;
-      if (oscLen > oscMax) oscDisp *= oscMax / max(oscLen, 0.0001); // hard bound: fixed volume around anchor
-      pos += oscDisp;
-      // travelling shimmer signal (fragment brightness + point size):
-      // a coherent wave through the volume, same settled/edge gating.
-      float shimWave = sin(anchor.x * 6.5 + anchor.y * 4.6 - uTime * 2.3
-                         + 1.8 * sin(anchor.z * 5.2 + uTime * 1.25)
-                         + aSeed.x * 6.2831);
-      vShimmer = shimWave * oscGate * edgeTaper * uNoiseShimmer;
+      float breathN = noise3(anchor * 1.35 + vec3(0.0, uTime * 0.32, uTime * 0.21));
+      pos += nLocal * (breathN * uNoiseAmp * breathGate * edgeTaper);
+      vShimmer = breathN * breathGate * edgeTaper * uNoiseShimmer;
       // viscous boundary compression (v5): radial overshoot past the cage
       // is absorbed so particles slide tangentially along the boundary
       // and pile up naturally instead of clipping through it.
@@ -1176,10 +1180,8 @@ const pMat = new THREE.ShaderMaterial({
         float rrS = length(pos.xz);
         if (rrS > 1.58) pos.xz *= (1.58 + (rrS - 1.58) * 0.15) / max(rrS, 0.0001);
       }
-      // pseudo-normal: radial-from-axis blended with a seed direction
-      vec3 sd = normalize(vec3(sin(aSeed.x*40.0), cos(aSeed.y*40.0), sin(aSeed.z*40.0)) + vec3(0.0001));
-      vec3 radN = normalize(vec3(pos.x, pos.y * 0.35, pos.z) + vec3(0.0001, 0.25, 0.0001));
-      vec3 nLocal = normalize(mix(radN, sd, 0.45));
+      // nLocal (pseudo-normal) is computed once at the anchor above and
+      // shared by the v12 breathing displacement and this shading.
       vNormal = normalize(normalMatrix * nLocal);
       vNormalW = normalize(mat3(modelMatrix) * nLocal);
       vLocalPos = pos;
@@ -1527,7 +1529,16 @@ addEventListener('keydown', (e) => {
 /* ---------------- pointer: drag rotate / ray stir / swipe ---------------- */
 let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0, downT = 0;
 let rotVel = 0, stirTarget = 0, lastDragDx = 0;
-let idleYawBase = 0; // nearest frontal yaw captured at morph settle
+let idleYawBase = 0; // nearest frontal yaw captured at morph settle (reduced-motion rest pose)
+let autoTheta = 0;   // v12 auto-rotate phase; displayed yaw = autoYawFromTheta(autoTheta)
+const AUTO_ROT_SPEED = 0.16;  // rad/s average auto-rotation rate
+const AUTO_ROT_DWELL = 0.55;  // frontal-dwell shaping depth: slows the front, speeds the back (0 = uniform spin)
+function autoYawFromTheta(th) { return th - AUTO_ROT_DWELL * Math.sin(th); }
+function syncAutoThetaToYaw(yaw) { // fixed-point inverse of autoYawFromTheta (2 iterations, depth < 1 converges)
+  let th = yaw + AUTO_ROT_DWELL * Math.sin(yaw);
+  th = yaw + AUTO_ROT_DWELL * Math.sin(th);
+  autoTheta = th;
+}
 let pointerSeen = false;
 const pointerNDC = new THREE.Vector2(0, 0);
 const prevPointerNDC = new THREE.Vector2(0, 0);
@@ -1562,6 +1573,7 @@ stage.addEventListener('pointermove', (e) => {
 function endDrag(e) {
   if (!dragging) return;
   ringsFrozen = false; // release: ring set resumes
+  syncAutoThetaToYaw(sculpture.rotation.y); // v12: auto-rotate resumes from the released pose (no snap-back)
   dragging = false; stage.classList.remove('dragging');
   const totalDx = e.clientX - downX;
   const quick = performance.now() - downT < 350;
@@ -1625,9 +1637,9 @@ function sampleCollisions(dt) {
     const sdw = pSeedData ? pSeedData[i * 4 + 3] : 0.5;
     // mirror the vertex shader's viscous stagger so CPU-sampled positions
     // track the GPU particles (same te curve, same burst radial scale).
-    // v11 bounded oscillation is intentionally not mirrored here: it is
-    // settled-only, edge-tapered and hard-capped at ~0.044 world units,
-    // well below this sampler's cage/ring proximity thresholds.
+    // v12 normal breathing is intentionally not mirrored here: it is
+    // settled-only, edge-tapered and bounded at 0.05 world units along
+    // the normal, well below this sampler's cage/ring thresholds.
     const tt = clamp(p * 1.3025 - sd * 0.429, 0, 1);
     const te = tt * tt * tt * (tt * (tt * 6 - 15) + 10);
     const burstScale = 1 + pUniforms.uBurst.value * (0.20 + sdw * 0.35);
@@ -1714,15 +1726,23 @@ function animate(now) {
   }
   updateFloorHud();
 
-  // rotation: idle drift + drag inertia decay
+  // rotation: v12 auto-rotate (frontal-dwell shaped) + drag inertia decay
   if (!dragging) {
     sculpture.rotation.y += rotVel * dt;
     rotVel *= Math.pow(0.06, dt);
-    if (!morphSpring.active) {
-      // gentle cinematic oscillation around the frontal axis instead of a
-      // continuous spin, so flat letterforms (X, M) stay readable
-      const idleTarget = REDUCED ? idleYawBase : idleYawBase + Math.sin(now * 0.0004) * 0.30;
-      sculpture.rotation.y = lerp(sculpture.rotation.y, idleTarget, 1 - Math.pow(0.08, dt));
+    if (!REDUCED) {
+      // Continuous auto-rotation with shaped speed: for
+      // yaw = theta - A*sin(theta) the angular speed (1 - A*cos(theta))
+      // is slowest at frontal multiples of 2pi (X/M stay crisp and
+      // readable) and fastest at the back, so the turning, breathing
+      // volume never dwells edge-on to the camera. Runs through morphs
+      // at the same average rate; the lerp absorbs drag-release offsets
+      // over ~0.25 s instead of snapping (autoTheta resynced in endDrag).
+      autoTheta += AUTO_ROT_SPEED * dt;
+      const autoTarget = autoYawFromTheta(autoTheta);
+      sculpture.rotation.y = lerp(sculpture.rotation.y, autoTarget, 1 - Math.pow(0.02, dt));
+    } else if (!morphSpring.active) {
+      sculpture.rotation.y = lerp(sculpture.rotation.y, idleYawBase, 1 - Math.pow(0.08, dt)); // reduced motion: rest frontal
     }
     sculpture.rotation.x = lerp(sculpture.rotation.x, 0, 1 - Math.pow(0.02, dt));
   }

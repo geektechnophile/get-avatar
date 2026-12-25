@@ -274,3 +274,37 @@ vertex shader instead of relying on the faint idle curl:
   Morph spring, burst, stir, cage, pedestal and palette are untouched. The
   CPU collision sampler intentionally does not mirror this term (bounded
   and settled-only, below its proximity thresholds).
+
+## v12 — unified-noise normal breathing + shaped auto-rotate
+
+Supersedes the v11 two-term oscillation (coherent vector sway + per-particle
+micro phase) with the single-field model:
+
+1. **Unified 3D noise, normal displacement** — one scalar noise field
+   (`noise3`: 3-octave value-noise FBM, centred to [-1, 1]) is sampled at
+   each particle's rest anchor (`anchor * 1.35` + slow time drift). The
+   single returned value displaces the point **along its normal**
+   (`pos += nLocal * breathN * uNoiseAmp * gate * taper`): positive noise
+   swells outward, negative sinks inward. Neighbours share nearly the same
+   value, so coherent patches swell and subside together — a shimmering,
+   breathing volume. Displacement is stateless in `(anchor, t)` and bounded
+   by `uNoiseAmp` (0.05 world units, edge-tapered to 45% at the surface), so
+   points oscillate around rest positions and never drift away. The same
+   noise value feeds `vShimmer`, coupling brightness/point-size to the wave:
+   swelling patches brighten as they expand.
+2. **One shared pseudo-normal** — filled volumes have no true surface
+   normals, so the radial/seed pseudo-normal is now computed once at the
+   anchor and shared by both the breathing displacement and the shading
+   (previously recomputed later from the displaced position; the duplicate
+   computation was removed).
+3. **Auto-rotate restored, frontal-dwell shaped** — the v10 idle oscillation
+   is replaced by continuous auto-rotation (`AUTO_ROT_SPEED` 0.16 rad/s)
+   whose speed is shaped by `yaw = theta - A*sin(theta)`, A =
+   `AUTO_ROT_DWELL` 0.55: angular speed `1 - A*cos(theta)` is slowest at
+   frontal multiples of 2pi and fastest at the back, so the turning volume
+   lingers where X/M read crisply instead of dwelling edge-on. It runs
+   through morphs; drag overrides it and `endDrag` resyncs the phase to the
+   released pose (no snap-back); drag inertia still decays on top.
+   `AUTO_ROT_DWELL = 0` gives uniform spin. `prefers-reduced-motion` disables
+   both breathing and auto-rotate (rests at the frontal settle pose).
+   Amplitude remains the single `FLUID.noiseOsc` knob.
