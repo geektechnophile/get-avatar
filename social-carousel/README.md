@@ -308,3 +308,53 @@ micro phase) with the single-field model:
    `AUTO_ROT_DWELL = 0` gives uniform spin. `prefers-reduced-motion` disables
    both breathing and auto-rotate (rests at the frontal settle pose).
    Amplitude remains the single `FLUID.noiseOsc` knob.
+
+## v13 — baked analytic normals + depth, gradient noise, exact auto-rotate resync, GLSL check
+
+1. **True normals baked in the samplers** — every procedural sampler now also
+   emits an analytic surface normal and a depth (0 = core, 1 = surface):
+   ellipsoids use the gradient `(ux/rx, uy/ry, uz/rz)`; boxes/bars use the
+   dominant-axis face normal (no diagonal ballooning, no `normalize(0)`
+   singularity at the centre); the penguin headphone band uses its
+   ellipse-arc gradient. `buildShape`'s correspondence sort carries all
+   three arrays together, and the shader interpolates normal + depth with
+   the morph (`mix(aNormal, aNormalTarget, te)`, swirled with the
+   position, guarded against degenerate mixes). Breathing displacement is
+   **depth-scaled** (`mix(0.20, 1.0, smoothstep(0.15, 0.95, depth))`): the
+   surface breathes along its true normal while the core stays quiet
+   instead of clumping. The radial pseudo-normal is deleted; shading and
+   displacement share the one baked normal. Rapid re-switches bake the
+   in-flight blend of all three attributes (`blendShapeData`, normals
+   re-normalised) so nothing snaps.
+2. **2-octave gradient noise + tangential curl** — the 3-octave value-noise
+   FBM is replaced by Perlin-style gradient noise (`gnoise2`, quintic fade):
+   smoother, no lattice grid artifacts in displacement or brightness.
+   Spatial frequency is a tuned uniform (`FLUID.noiseFreq = 1.8`, ~0.55-unit
+   coherent patches = 15-25% of avatar width). A tangential layer reuses the
+   existing finite-difference curl (the `curlDisp` direction projected onto
+   the tangent plane, `FLUID.curlMix = 0.22` of `noiseOsc`) so the surface
+   flows organically instead of pure in-and-out pumping.
+3. **Bloom/ACES-safe shimmer + mobile density** — `vShimmer` is remapped
+   through `smoothstep(0.15, 0.9, breathN*0.5+0.5)` (centred) and applied at
+   0.06 (was raw breathN at 0.10) in both luminance and point size, so
+   swelling patches catch light without tripping the bloom threshold.
+   Point size scales 1.3x on mobile (`uSize` 0.039 vs 0.03) so the 24k
+   mobile cloud reads as the same continuous volume as desktop 45k.
+4. **Exact auto-rotate resync** — `syncAutoThetaToYaw` now solves
+   `yaw = theta - A*sin(theta)` with 4 Newton-Raphson iterations
+   (denominator `1 - A*cos(theta) >= 0.45 > 0`, strict convergence) instead
+   of the fixed-point approximation. Auto-rotate only blends back in after
+   drag-fling velocity decays below 0.35 rad/s (exact re-sync at engagement,
+   no snap); `theta` is wrapped mod 2pi and the target shifted by whole
+   turns to the equivalent nearest current yaw, so long tabs accumulate no
+   float jitter and the wrap is continuous.
+5. **GPU/CPU alignment + validation** — the noise samples the
+   **spring-interpolated anchor** (post-mix, post-swirl position), tracking
+   the in-flight blend during morphs rather than snapping to the target;
+   the settled gate holds amplitude at ~0 until arrival regardless. The
+   cage soft-wall now reserves explicit headroom for GPU-only displacement
+   (`noiseOsc*(1+curlMix) + 0.03` inside r=1.58; hard clamp unchanged), and
+   the CPU sampler documents why the bounded term stays below its
+   thresholds. `npm run check-shaders` extracts the particle shaders,
+   wraps them in Three's built-in prefix, and compiles with
+   `glslangValidator` (ES 1.00) -- both stages pass clean.

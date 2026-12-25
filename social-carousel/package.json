@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "check-shaders": "node scripts/check-shaders.mjs"
   },
   "dependencies": {
     "gsap": "^3.13.0",

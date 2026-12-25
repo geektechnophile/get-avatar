@@ -26,10 +26,12 @@
       selector shifts with rotation/morph momentum.
    9. Audio — whoosh intensity ∝ drag velocity, settle chime, and
       master lowpass brightness follows burst/stir energy.
-   10. v12 unified-noise breathing + auto-rotate — one scalar 3D noise
-      field displaces every settled particle along its shared
-      pseudo-normal (bounded, settled-gated, edge-tapered), and the
-      sculpture auto-rotates continuously with frontal-dwell shaping.
+   10. v13 baked-normal breathing + shaped auto-rotate — samplers bake
+      analytic normals + depth (0 core..1 surface) interpolated through
+      morphs; one 2-octave gradient-noise field displaces settled points
+      along their normal (+ small tangential curl), depth-scaled so the
+      surface breathes without core clumping; auto-rotate resyncs exactly
+      (Newton) after drag flings decay.
    ============================================================ */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -65,7 +67,7 @@ function gauss() {
   while (!v) v = Math.random();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 }
-function sampleEllipsoid(arr, cx, cy, cz, rx, ry, rz, n) {
+function sampleEllipsoid(arr, nrm, dep, cx, cy, cz, rx, ry, rz, n) {
   for (let i = 0; i < n; i++) {
     let x, y, z, l;
     do { x = Math.random() * 2 - 1; y = Math.random() * 2 - 1; z = Math.random() * 2 - 1; l = x * x + y * y + z * z; } while (l > 1 || l < 1e-6);
@@ -73,49 +75,86 @@ function sampleEllipsoid(arr, cx, cy, cz, rx, ry, rz, n) {
     const shell = Math.random() < 0.3;
     const f = (shell ? 0.94 + Math.random() * 0.09 : Math.cbrt(Math.random()) * 0.97);
     arr.push(cx + x * rx * f, cy + y * ry * f, cz + z * rz * f);
+    // baked analytic normal (v13): ellipsoid gradient at the surface
+    // point on this ray, (ux/rx, uy/ry, uz/rz) normalised. Always
+    // well-defined (ray direction is unit, radii > 0) -- no
+    // normalize(0) singularity for core points. Depth = ray fraction.
+    const nx = x / rx, ny = y / ry, nz = z / rz, nl = Math.hypot(nx, ny, nz) || 1;
+    nrm.push(nx / nl, ny / nl, nz / nl);
+    dep.push(Math.min(f, 1));
   }
 }
-function sampleBox(arr, cx, cy, cz, w, h, d, rotZ, n) {
+function sampleBox(arr, nrm, dep, cx, cy, cz, w, h, d, rotZ, n) {
   const c = Math.cos(rotZ), s = Math.sin(rotZ);
   for (let i = 0; i < n; i++) {
     const lx = (Math.random() - 0.5) * w, ly = (Math.random() - 0.5) * h, lz = (Math.random() - 0.5) * d;
     arr.push(cx + lx * c - ly * s, cy + lx * s + ly * c, cz + lz);
+    // baked face normal (v13): dominant axis of the normalised local
+    // coords picks the nearest face; depth = max |coord| (0 centre,
+    // 1 surface). Face-aligned normals stop boxes ballooning along
+    // diagonals the way a radial pseudo-normal does.
+    const ux = lx / (w * 0.5), uy = ly / (h * 0.5), uz = lz / (d * 0.5);
+    const ax = Math.abs(ux), ay = Math.abs(uy), az = Math.abs(uz);
+    let lnx = 0, lny = 0, lnz = 0;
+    if (ax >= ay && ax >= az) lnx = ux < 0 ? -1 : 1;
+    else if (ay >= az) lny = uy < 0 ? -1 : 1;
+    else lnz = uz < 0 ? -1 : 1;
+    nrm.push(lnx * c - lny * s, lnx * s + lny * c, lnz);
+    dep.push(Math.max(ax, ay, az));
   }
 }
-function sampleBar(arr, angle, len, wid, dep, n) {
+function sampleBar(arr, nrm, dep, angle, len, wid, thick, n) {
   const dx = Math.sin(angle), dy = Math.cos(angle);
   const px = Math.cos(angle), py = -Math.sin(angle);
   for (let i = 0; i < n; i++) {
-    const t = (Math.random() - 0.5) * len, s = (Math.random() - 0.5) * wid, z = (Math.random() - 0.5) * dep;
+    const t = (Math.random() - 0.5) * len, s = (Math.random() - 0.5) * wid, z = (Math.random() - 0.5) * thick;
     arr.push(dx * t + px * s, dy * t + py * s, z);
+    // baked normal (v13): dominant axis in bar space (along / across /
+    // depth), mapped through the bar's world axes; depth as for boxes.
+    const ut = t / (len * 0.5), us = s / (wid * 0.5), uz = z / (thick * 0.5);
+    const at = Math.abs(ut), as = Math.abs(us), az = Math.abs(uz);
+    let nx = 0, ny = 0, nz = 0;
+    if (at >= as && at >= az) { const sg = ut < 0 ? -1 : 1; nx = dx * sg; ny = dy * sg; }
+    else if (as >= az) { const sg = us < 0 ? -1 : 1; nx = px * sg; ny = py * sg; }
+    else nz = z < 0 ? -1 : 1;
+    nrm.push(nx, ny, nz);
+    dep.push(Math.max(at, as, az));
   }
 }
 function buildShape(parts) {
   const totalW = parts.reduce((a, p) => a + p.weight, 0);
-  const arr = [];
+  const arr = [], nrm = [], dep = [];
   let assigned = 0;
   parts.forEach((p, i) => {
     const n = i === parts.length - 1 ? COUNT - assigned : Math.round(COUNT * p.weight / totalW);
     assigned += n;
-    p.fill(n, arr);
+    p.fill(n, arr, nrm, dep);
   });
-  // Correspondence sort (v2): order every shape by the same key —
-  // height first, then cylindrical angle — so particle i in each
+  // Correspondence sort (v2): order every shape by the same key --
+  // height first, then cylindrical angle -- so particle i in each
   // shape travels to a spatially nearby point in the next shape
   // instead of crossing the whole volume on a straight line.
-  const triples = [];
-  for (let i = 0; i < arr.length; i += 3) triples.push([arr[i], arr[i + 1], arr[i + 2]]);
-  triples.sort((a, b) => {
+  // v13: baked normals + depths ride along in their own arrays so
+  // particle i keeps matched (pos, normal, depth) in every shape.
+  const recs = [];
+  for (let i = 0; i < arr.length; i += 3) recs.push([arr[i], arr[i + 1], arr[i + 2], nrm[i], nrm[i + 1], nrm[i + 2], dep[i / 3]]);
+  recs.sort((a, b) => {
     const dy = b[1] - a[1];
     if (Math.abs(dy) > 0.015) return dy;
     return Math.atan2(a[2], a[0]) - Math.atan2(b[2], b[0]);
   });
-  const sorted = new Float32Array(COUNT * 3);
-  triples.forEach((t, i) => { if (i < COUNT) { sorted[i*3] = t[0]; sorted[i*3+1] = t[1]; sorted[i*3+2] = t[2]; } });
-  return sorted;
+  const pos = new Float32Array(COUNT * 3), nor = new Float32Array(COUNT * 3), depA = new Float32Array(COUNT);
+  recs.forEach((t, i) => {
+    if (i < COUNT) {
+      pos[i*3] = t[0]; pos[i*3+1] = t[1]; pos[i*3+2] = t[2];
+      nor[i*3] = t[3]; nor[i*3+1] = t[4]; nor[i*3+2] = t[5];
+      depA[i] = t[6];
+    }
+  });
+  return { pos, nrm: nor, dep: depA };
 }
 function penguinShape() {
-  const E = (cx, cy, cz, rx, ry, rz, weight) => ({ weight, fill: (n, a) => sampleEllipsoid(a, cx, cy, cz, rx, ry, rz, n) });
+  const E = (cx, cy, cz, rx, ry, rz, weight) => ({ weight, fill: (n, a, nrm, dep) => sampleEllipsoid(a, nrm, dep, cx, cy, cz, rx, ry, rz, n) });
   return buildShape([
     E(0, -0.34, 0, 0.62, 0.80, 0.53, 0.40),
     E(0, -0.36, 0.20, 0.45, 0.60, 0.36, 0.16),
@@ -126,22 +165,28 @@ function penguinShape() {
     E(-0.48, 0.68, 0, 0.18, 0.18, 0.18, 0.018),
     E(0.48, 0.68, 0, 0.18, 0.18, 0.18, 0.018),
     E(0, -0.75, -0.45, 0.30, 0.35, 0.25, 0.02),
-    { weight: 0.024, fill: (n, a) => {
+    { weight: 0.024, fill: (n, a, nrm, dep) => {
       for (let i = 0; i < n; i++) {
         const t = Math.random() * Math.PI;
-        a.push(Math.cos(t) * 0.50 + gauss() * 0.045, 0.68 + Math.sin(t) * 0.52 + gauss() * 0.045, gauss() * 0.05);
+        const ct = Math.cos(t), st = Math.sin(t);
+        const jx = gauss() * 0.045, jy = gauss() * 0.045, jz = gauss() * 0.05;
+        a.push(ct * 0.50 + jx, 0.68 + st * 0.52 + jy, jz);
+        // ellipse-arc gradient normal (v13), jitter-tilted in z
+        const gx = ct / 0.50, gy = st / 0.52, gz = jz * 3.0, gl = Math.hypot(gx, gy, gz) || 1;
+        nrm.push(gx / gl, gy / gl, gz / gl);
+        dep.push(0.9); // the band rides on the head surface
       }
     } },
   ]);
 }
 function xShape() {
   return buildShape([
-    { weight: 0.5, fill: (n, a) => sampleBar(a, 0.68, 2.56, 0.66, 0.52, n) },
-    { weight: 0.5, fill: (n, a) => sampleBar(a, -0.68, 2.56, 0.66, 0.52, n) },
+    { weight: 0.5, fill: (n, a, nrm, dep) => sampleBar(a, nrm, dep, 0.68, 2.56, 0.66, 0.52, n) },
+    { weight: 0.5, fill: (n, a, nrm, dep) => sampleBar(a, nrm, dep, -0.68, 2.56, 0.66, 0.52, n) },
   ]);
 }
 function mShape() {
-  const B = (cx, cy, w, h, rot, weight) => ({ weight, fill: (n, a) => sampleBox(a, cx, cy, 0, w, h, 0.48, rot, n) });
+  const B = (cx, cy, w, h, rot, weight) => ({ weight, fill: (n, a, nrm, dep) => sampleBox(a, nrm, dep, cx, cy, 0, w, h, 0.48, rot, n) });
   return buildShape([
     B(-0.84, 0, 0.40, 2.20, 0, 0.27),
     B(0.84, 0, 0.40, 2.20, 0, 0.27),
@@ -989,8 +1034,12 @@ scene.add(typoPlane);
 /* ---------------- GPU particle morph system (lit, v2) ---------------- */
 const sculpture = new THREE.Group(); sculpture.position.y = 0.08; scene.add(sculpture);
 const pGeo = new THREE.BufferGeometry();
-pGeo.setAttribute('position', new THREE.BufferAttribute(SHAPES.linkedin.slice(), 3));
-pGeo.setAttribute('aTarget', new THREE.BufferAttribute(SHAPES.linkedin.slice(), 3));
+pGeo.setAttribute('position', new THREE.BufferAttribute(SHAPES.linkedin.pos.slice(), 3));
+pGeo.setAttribute('aTarget', new THREE.BufferAttribute(SHAPES.linkedin.pos.slice(), 3));
+pGeo.setAttribute('aNormal', new THREE.BufferAttribute(SHAPES.linkedin.nrm.slice(), 3));
+pGeo.setAttribute('aNormalTarget', new THREE.BufferAttribute(SHAPES.linkedin.nrm.slice(), 3));
+pGeo.setAttribute('aDepth', new THREE.BufferAttribute(SHAPES.linkedin.dep.slice(), 1));
+pGeo.setAttribute('aDepthTarget', new THREE.BufferAttribute(SHAPES.linkedin.dep.slice(), 1));
 let pSeedData = null;
 {
   const seeds = new Float32Array(COUNT * 4);
@@ -1003,14 +1052,18 @@ let pSeedData = null;
 // turbulence gain and momentum trail. Mirrored into shader uniforms.
 const FLUID = {
   viscosity: 0.55, cohesion: 0.35, damping: 0.98, curlGain: 1.0, momentum: 0.5,
-  noiseOsc: 0.05,     // v12: unified-noise breathing amplitude along the normal, world units
-  noiseShimmer: 1.0,  // v12: breathing-synced brightness / point-size gain (same noise field)
+  noiseOsc: 0.05,     // v13: unified-noise breathing amplitude along the baked normal, world units
+  noiseFreq: 1.8,     // v13: noise spatial frequency; ~0.55-unit coherent patches (15-25% of avatar width)
+  curlMix: 0.22,      // v13: tangential curl offset as a fraction of noiseOsc
+  noiseShimmer: 1.0,  // v13: breathing-synced brightness / point-size gain (same noise field)
 };
 const pUniforms = {
   uTime: { value: 0 }, uMorph: { value: 1 }, uBurst: { value: 0 },
   uStir: { value: 0 },
   uRayO: { value: new THREE.Vector3(999, 999, 999) }, uRayD: { value: new THREE.Vector3(0, 0, 1) },
-  uScale: { value: 1000 }, uSize: { value: 0.03 }, uOpacity: { value: 0 },
+  uScale: { value: 1000 },
+  uSize: { value: isMobile ? 0.039 : 0.03 }, // v13: 1.3x points on mobile (24k) match desktop (45k) visual density
+  uOpacity: { value: 0 },
   uFogColor: { value: FOG_COLOR }, uFogDensity: { value: FOG_DENSITY },
   uHaloLift: { value: 1 },
   uViscosity: { value: FLUID.viscosity },
@@ -1021,13 +1074,19 @@ const pUniforms = {
   uPulseT: { value: 1 }, uPulseAmp: { value: 0 },
   uNoiseAmp: { value: REDUCED ? 0 : FLUID.noiseOsc },
   uNoiseShimmer: { value: REDUCED ? 0 : FLUID.noiseShimmer },
+  uNoiseFreq: { value: FLUID.noiseFreq },
+  uCurlMix: { value: REDUCED ? 0 : FLUID.curlMix },
 };
 const pMat = new THREE.ShaderMaterial({
   uniforms: pUniforms, transparent: true, depthWrite: false,
   vertexShader: /* glsl */`
     attribute vec3 aTarget;
     attribute vec4 aSeed;
-    uniform float uTime, uMorph, uBurst, uStir, uScale, uSize, uViscosity, uCohesion, uCurlGain, uMorphVel, uNoiseAmp, uNoiseShimmer;
+    attribute vec3 aNormal;
+    attribute vec3 aNormalTarget;
+    attribute float aDepth;
+    attribute float aDepthTarget;
+    uniform float uTime, uMorph, uBurst, uStir, uScale, uSize, uViscosity, uCohesion, uCurlGain, uMorphVel, uNoiseAmp, uNoiseShimmer, uNoiseFreq, uCurlMix;
     uniform vec3 uRayO, uRayD, uPtrDir;
     varying float vShade, vGlow, vY, vAO, vDepth, vShimmer;
     varying vec3 vNormal;
@@ -1058,29 +1117,46 @@ const pMat = new THREE.ShaderMaterial({
       vec3 c2 = curlOf(p * 2.6 + vec3(3.7), t * 1.6);
       return normalize(c1 * 0.20 + c2 * 0.07 + vec3(0.001));
     }
-    // Unified 3D noise field (v12): ONE scalar noise drives every
-    // particle simultaneously. Value-noise FBM sampled at the anchor
-    // position, centred to [-1, 1]; the single returned value both
-    // displaces the point along its normal and (via vShimmer) modulates
-    // its brightness, so swelling patches brighten as they expand and
-    // sinking patches dim -- a volume-wide breathing wave.
+    // Unified 3D gradient noise (v13): ONE scalar field drives every
+    // particle simultaneously. 2-octave Perlin-style gradient noise --
+    // smoother than value noise (no lattice grid artifacts when tied
+    // to both displacement and brightness) and cheaper than the old
+    // 3-octave value FBM's 24 lattice lookups -- centred to ~[-1, 1].
+    // The single value both displaces the point along its baked normal
+    // and (via vShimmer) modulates brightness: swelling patches
+    // brighten as they expand, sinking patches dim.
     float hash31(vec3 p){
       p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.37));
       p *= 17.0;
       return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
     }
-    float vnoise3(vec3 x){
-      vec3 i = floor(x); vec3 f = fract(x);
-      f = f * f * (3.0 - 2.0 * f);
-      return mix(
-        mix(mix(hash31(i + vec3(0.0, 0.0, 0.0)), hash31(i + vec3(1.0, 0.0, 0.0)), f.x),
-            mix(hash31(i + vec3(0.0, 1.0, 0.0)), hash31(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
-        mix(mix(hash31(i + vec3(0.0, 0.0, 1.0)), hash31(i + vec3(1.0, 0.0, 1.0)), f.x),
-            mix(hash31(i + vec3(0.0, 1.0, 1.0)), hash31(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+    vec3 gradDir(vec3 p){ // pseudo-random unit gradient per lattice corner
+      float h1 = hash31(p);
+      float h2 = hash31(p + vec3(19.19, 7.77, 3.13));
+      float th = h1 * 6.2831853;
+      float z = h2 * 2.0 - 1.0;
+      float r = sqrt(max(0.0, 1.0 - z * z));
+      return vec3(r * cos(th), r * sin(th), z);
     }
-    float noise3(vec3 x){
-      float v = 0.55 * vnoise3(x) + 0.30 * vnoise3(x * 2.13 + 5.2) + 0.15 * vnoise3(x * 4.41 + 9.1);
-      return v * 2.0 - 1.0; // centred [-1, 1]
+    float gradNoise(vec3 x){
+      vec3 i = floor(x);
+      vec3 f = fract(x);
+      vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0); // quintic fade (C2)
+      float n000 = dot(gradDir(i), f);
+      float n100 = dot(gradDir(i + vec3(1.0, 0.0, 0.0)), f - vec3(1.0, 0.0, 0.0));
+      float n010 = dot(gradDir(i + vec3(0.0, 1.0, 0.0)), f - vec3(0.0, 1.0, 0.0));
+      float n110 = dot(gradDir(i + vec3(1.0, 1.0, 0.0)), f - vec3(1.0, 1.0, 0.0));
+      float n001 = dot(gradDir(i + vec3(0.0, 0.0, 1.0)), f - vec3(0.0, 0.0, 1.0));
+      float n101 = dot(gradDir(i + vec3(1.0, 0.0, 1.0)), f - vec3(1.0, 0.0, 1.0));
+      float n011 = dot(gradDir(i + vec3(0.0, 1.0, 1.0)), f - vec3(0.0, 1.0, 1.0));
+      float n111 = dot(gradDir(i + vec3(1.0, 1.0, 1.0)), f - vec3(1.0, 1.0, 1.0));
+      return mix(
+        mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+        mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y), u.z);
+    }
+    float gnoise2(vec3 x){ // 2 octaves, clamped centred [-1, 1]
+      float v = 0.68 * gradNoise(x) + 0.32 * gradNoise(x * 2.07 + vec3(5.2, 1.3, 2.8));
+      return clamp(v * 1.55, -1.0, 1.0);
     }
     void main(){
       // per-particle staggered smootherstep: delayed springs, no straight shots
@@ -1092,14 +1168,16 @@ const pMat = new THREE.ShaderMaterial({
       float ang = (uBurst * 2.3 + morphCurve * 1.35) * (aSeed.x - 0.35) * (0.75 + uViscosity * 0.5);
       float ca = cos(ang), sa = sin(ang);
       pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
-      vec3 anchor = pos; // v12: settled home point; breathing oscillates around this
-      // pseudo-normal shared by breathing displacement (below) and
-      // shading: radial-from-axis blended with a seed direction,
-      // evaluated once at the anchor (filled volumes have no true
-      // surface normals, so one consistent approximation serves both).
-      vec3 sd = normalize(vec3(sin(aSeed.x*40.0), cos(aSeed.y*40.0), sin(aSeed.z*40.0)) + vec3(0.0001));
-      vec3 radN = normalize(vec3(anchor.x, anchor.y * 0.35, anchor.z) + vec3(0.0001, 0.25, 0.0001));
-      vec3 nLocal = normalize(mix(radN, sd, 0.45));
+      vec3 anchor = pos; // v13: spring-interpolated rest point (from/to shapes mixed at te, swirled) -- noise samples THIS, never the raw target
+      // baked analytic normals (v13): interpolated with the morph like
+      // positions and rotated by the same swirl as pos.xz above; guarded
+      // against degenerate mixes of opposing normals.
+      vec3 nMix = mix(aNormal, aNormalTarget, te);
+      float nLen = length(nMix);
+      vec3 nLocal = nLen > 0.0001 ? nMix / nLen : vec3(0.0, 1.0, 0.0);
+      nLocal.xz = mat2(ca, -sa, sa, ca) * nLocal.xz;
+      nLocal = normalize(nLocal);
+      float shapeDepth = mix(aDepth, aDepthTarget, te); // 0 core .. 1 surface (baked per sampler)
       // curl-noise advection (mid-morph strongest) + burst spray
       float curlAmt = (0.028 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.028 = faint idle flow (v12 breathing carries settled motion)
       vec3 curlDisp = curlish(pos, uTime) * curlAmt * (0.25 + aSeed.w * 0.55);
@@ -1120,31 +1198,44 @@ const pMat = new THREE.ShaderMaterial({
       float burstAmt = uBurst * (0.35 + aSeed.w * 0.85);
       pos += dir * burstAmt * 0.32 + radial * burstAmt * 0.25;
       pos.y += uBurst * (0.10 + aSeed.z * 0.25) * smoothstep(0.1, 1.2, position.y); // upward surge
-      // --- unified-noise breathing along the normal (v12) ---
-      // The single scalar noise3 value at this particle's anchor moves
-      // it along its shared pseudo-normal: positive = swell outward,
-      // negative = sink inward. Neighbours share nearly the same noise
-      // value, so coherent patches breathe across the whole volume;
-      // displacement is bounded by uNoiseAmp (noise in [-1, 1]) and is
-      // a stateless function of (anchor, t) -- points oscillate around
-      // their rest positions and can never drift away. Settled gate +
-      // edge taper retained (silhouette-safe); applied before the cage
-      // boundary compression below. The same noise value feeds
-      // vShimmer, coupling brightness to the breathing wave.
+      // --- unified-noise breathing along the baked normal (v13) ---
+      // gnoise2 sampled at the spring-interpolated anchor (pos after
+      // the te morph mix + swirl): during morphs it tracks the
+      // in-flight blend rather than snapping to the target shape, and
+      // breathGate holds amplitude ~0 until each particle arrives.
+      // Normal component = breathing swell; tangential component
+      // reuses the curl direction already computed for curlDisp
+      // (projected onto the tangent plane, uCurlMix of noiseOsc) for
+      // organic surface flow instead of pure in-and-out pumping.
+      // Depth scale keeps the core quiet: the surface breathes while
+      // interior points barely move, so nothing clumps at the centre.
       float settledP = smoothstep(0.80, 0.98, te);
       float breathGate = settledP
         * (1.0 - clamp(morphCurve, 0.0, 1.0) * 0.85)
         * (1.0 - clamp(uBurst, 0.0, 1.0) * 0.85)
         * (1.0 - clamp(uStir, 0.0, 1.0) * 0.55);
       float edgeTaper = 1.0 - 0.55 * smoothstep(1.02, 1.55, length(anchor));
-      float breathN = noise3(anchor * 1.35 + vec3(0.0, uTime * 0.32, uTime * 0.21));
-      pos += nLocal * (breathN * uNoiseAmp * breathGate * edgeTaper);
-      vShimmer = breathN * breathGate * edgeTaper * uNoiseShimmer;
+      float depthScale = mix(0.20, 1.0, smoothstep(0.15, 0.95, shapeDepth));
+      float breathN = gnoise2(anchor * uNoiseFreq + vec3(0.0, uTime * 0.35, uTime * 0.22));
+      vec3 tangRaw = curlDisp - nLocal * dot(curlDisp, nLocal);
+      float tangLen = length(tangRaw);
+      vec3 tangDir = tangLen > 0.0001 ? tangRaw / tangLen : vec3(0.0);
+      vec3 breathDisp = (nLocal * breathN + tangDir * uCurlMix) * uNoiseAmp * breathGate * edgeTaper * depthScale;
+      pos += breathDisp;
+      // v13 shimmer remap: gentle centred curve -- swelling patches
+      // catch light without tripping bloom / ACES highlights.
+      float shimN = smoothstep(0.15, 0.9, breathN * 0.5 + 0.5) * 2.0 - 1.0;
+      vShimmer = shimN * breathGate * edgeTaper * uNoiseShimmer;
       // viscous boundary compression (v5): radial overshoot past the cage
       // is absorbed so particles slide tangentially along the boundary
       // and pile up naturally instead of clipping through it.
       {
-        float softLim = 1.58 * (1.0 - 0.10 * uViscosity);
+        // v13 headroom: GPU-only settled displacement (breathing +
+        // tangential curl -- invisible to the CPU sampler) must fit
+        // inside the cage, so the soft wall sits noiseOsc*(1+curlMix)
+        // plus idle-curl margin (~0.03) inside CAGE_R; the hard
+        // post-stir clamp below remains the absolute 1.58 boundary.
+        float softLim = 1.58 * (1.0 - 0.10 * uViscosity) - (uNoiseAmp * (1.0 + uCurlMix) + 0.03);
         float rrC = length(pos.xz);
         if (rrC > softLim) {
           // convert radial overshoot into tangential slide along the cage:
@@ -1180,8 +1271,8 @@ const pMat = new THREE.ShaderMaterial({
         float rrS = length(pos.xz);
         if (rrS > 1.58) pos.xz *= (1.58 + (rrS - 1.58) * 0.15) / max(rrS, 0.0001);
       }
-      // nLocal (pseudo-normal) is computed once at the anchor above and
-      // shared by the v12 breathing displacement and this shading.
+      // nLocal (baked analytic normal, interpolated at the anchor above)
+      // is shared by the v13 breathing displacement and this shading.
       vNormal = normalize(normalMatrix * nLocal);
       vNormalW = normalize(mat3(modelMatrix) * nLocal);
       vLocalPos = pos;
@@ -1196,7 +1287,7 @@ const pMat = new THREE.ShaderMaterial({
       vec4 mv = modelViewMatrix * vec4(pos, 1.0);
       vDepth = -mv.z;
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = uSize * (0.65 + aSeed.y * 0.8) * (1.0 + vShimmer * 0.10) * uScale / max(0.1, -mv.z); // v11: shimmer +-10%
+      gl_PointSize = uSize * (0.65 + aSeed.y * 0.8) * (1.0 + vShimmer * 0.06) * uScale / max(0.1, -mv.z); // v13: shimmer +-6%
     }`,
   fragmentShader: /* glsl */`
     uniform float uOpacity, uFogDensity, uHaloLift, uPulseT, uPulseAmp;
@@ -1217,7 +1308,7 @@ const pMat = new THREE.ShaderMaterial({
       float upFacing = clamp(vNormalW.y * 0.5 + 0.5, 0.0, 1.0);
       float topTerm = smoothstep(0.55, 0.98, upFacing);
       lum = clamp(mix(lum, 1.05, topTerm * 0.38 * uHaloLift), 0.0, 1.15);
-      lum = clamp(lum + vShimmer * 0.10, 0.0, 1.18); // v11 noise shimmer texture (settled-gated in vertex)
+      lum = clamp(lum + vShimmer * 0.06, 0.0, 1.15); // v13: remapped shimmer, subtle under the bloom threshold
       vec3 shadow = vec3(0.40, 0.47, 0.58);
       vec3 mid = vec3(0.70, 0.76, 0.84);
       vec3 lite = vec3(0.93, 0.96, 1.0);
@@ -1469,6 +1560,19 @@ document.querySelectorAll('svg').forEach((svg) => {
 // (slightly overdamped — decisive settle, no vertical overshoot column).
 const morphSpring = { x: 1, v: 0, active: false };
 const SPRING_K = 26, SPRING_C = 2 * FLUID.damping * Math.sqrt(26); // ζ from FLUID config (near-critical)
+function blendShapeData(a, b, t) { // rapid re-switch: bake the in-flight blend (pos + normal + depth)
+  const pos = new Float32Array(COUNT * 3), nrm = new Float32Array(COUNT * 3), dep = new Float32Array(COUNT);
+  for (let i = 0; i < COUNT * 3; i++) pos[i] = lerp(a.pos[i], b.pos[i], t);
+  for (let i = 0; i < COUNT; i++) dep[i] = lerp(a.dep[i], b.dep[i], t);
+  for (let i = 0; i < COUNT; i++) {
+    const j = i * 3;
+    let nx = lerp(a.nrm[j], b.nrm[j], t), ny = lerp(a.nrm[j + 1], b.nrm[j + 1], t), nz = lerp(a.nrm[j + 2], b.nrm[j + 2], t);
+    const l = Math.hypot(nx, ny, nz);
+    if (l > 1e-6) { nx /= l; ny /= l; nz /= l; } else { nx = 0; ny = 1; nz = 0; }
+    nrm[j] = nx; nrm[j + 1] = ny; nrm[j + 2] = nz;
+  }
+  return { pos, nrm, dep };
+}
 let curFromShape = SHAPES.linkedin, curToShape = SHAPES.linkedin;
 let lastSwitchDir = 1, chimePlayed = false;
 function switchTo(idx, dir = 1, intensity = 1) {
@@ -1476,17 +1580,21 @@ function switchTo(idx, dir = 1, intensity = 1) {
   if (idx === currentIdx && !morphSpring.active) { renderSelector(); return; }
   if (morphSpring.active) { // rapid re-switch: start from the current blended shape, no snap
     const blend = clamp(morphSpring.x, 0, 1);
-    const mixed = new Float32Array(COUNT * 3);
-    for (let i = 0; i < COUNT * 3; i++) mixed[i] = lerp(curFromShape[i], curToShape[i], blend);
-    curFromShape = mixed;
+    curFromShape = blendShapeData(curFromShape, curToShape, blend); // pos+normal+depth, no attribute snap
   } else curFromShape = curToShape;
   curToShape = SHAPES[PLATFORMS[idx].id];
   currentIdx = idx; lastSwitchDir = dir;
   carouselFrom = carouselFloat;
   { let cand = carouselTo + dir; while ((((cand % 3) + 3) % 3) !== idx) cand += dir; carouselTo = cand; }
-  pGeo.attributes.position.array.set(curFromShape);
+  pGeo.attributes.position.array.set(curFromShape.pos);
   pGeo.attributes.position.needsUpdate = true;
-  pGeo.setAttribute('aTarget', new THREE.BufferAttribute(curToShape.slice(), 3));
+  pGeo.setAttribute('aTarget', new THREE.BufferAttribute(curToShape.pos.slice(), 3));
+  pGeo.attributes.aNormal.array.set(curFromShape.nrm);
+  pGeo.attributes.aNormal.needsUpdate = true;
+  pGeo.setAttribute('aNormalTarget', new THREE.BufferAttribute(curToShape.nrm.slice(), 3));
+  pGeo.attributes.aDepth.array.set(curFromShape.dep);
+  pGeo.attributes.aDepth.needsUpdate = true;
+  pGeo.setAttribute('aDepthTarget', new THREE.BufferAttribute(curToShape.dep.slice(), 1));
   morphSpring.x = 0; morphSpring.v = 2.4; morphSpring.active = true; chimePlayed = false;
   gsap.killTweensOf(pUniforms.uBurst);
   const peak = REDUCED ? 0.25 : 1.0;
@@ -1530,14 +1638,15 @@ addEventListener('keydown', (e) => {
 let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0, downT = 0;
 let rotVel = 0, stirTarget = 0, lastDragDx = 0;
 let idleYawBase = 0; // nearest frontal yaw captured at morph settle (reduced-motion rest pose)
-let autoTheta = 0;   // v12 auto-rotate phase; displayed yaw = autoYawFromTheta(autoTheta)
+let autoTheta = 0;   // v13 auto-rotate phase (wrapped 0..2pi); displayed yaw = autoYawFromTheta(autoTheta)
+let autoEngaged = true; // v13: auto-rotate blends in only once drag-fling velocity decays below threshold
 const AUTO_ROT_SPEED = 0.16;  // rad/s average auto-rotation rate
 const AUTO_ROT_DWELL = 0.55;  // frontal-dwell shaping depth: slows the front, speeds the back (0 = uniform spin)
 function autoYawFromTheta(th) { return th - AUTO_ROT_DWELL * Math.sin(th); }
-function syncAutoThetaToYaw(yaw) { // fixed-point inverse of autoYawFromTheta (2 iterations, depth < 1 converges)
-  let th = yaw + AUTO_ROT_DWELL * Math.sin(yaw);
-  th = yaw + AUTO_ROT_DWELL * Math.sin(th);
-  autoTheta = th;
+function syncAutoThetaToYaw(yaw) { // v13: exact Newton-Raphson inverse of yaw = th - A*sin(th)
+  let theta = yaw;
+  for (let i = 0; i < 4; i++) theta -= (theta - AUTO_ROT_DWELL * Math.sin(theta) - yaw) / (1 - AUTO_ROT_DWELL * Math.cos(theta));
+  autoTheta = ((theta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); // wrapped phase: no long-tab float drift
 }
 let pointerSeen = false;
 const pointerNDC = new THREE.Vector2(0, 0);
@@ -1637,15 +1746,16 @@ function sampleCollisions(dt) {
     const sdw = pSeedData ? pSeedData[i * 4 + 3] : 0.5;
     // mirror the vertex shader's viscous stagger so CPU-sampled positions
     // track the GPU particles (same te curve, same burst radial scale).
-    // v12 normal breathing is intentionally not mirrored here: it is
-    // settled-only, edge-tapered and bounded at 0.05 world units along
-    // the normal, well below this sampler's cage/ring thresholds.
+    // v13 GPU breathing (normal+curl, <= ~0.09 world units, depth-scaled)
+    // is intentionally not mirrored here; the shader's cage soft-wall now
+    // reserves exactly that headroom, and settled radii + displacement
+    // stay well under this sampler's 0.97*R impact threshold.
     const tt = clamp(p * 1.3025 - sd * 0.429, 0, 1);
     const te = tt * tt * tt * (tt * (tt * 6 - 15) + 10);
     const burstScale = 1 + pUniforms.uBurst.value * (0.20 + sdw * 0.35);
-    const lx = lerp(curFromShape[j], curToShape[j], te) * burstScale;
-    const lz = lerp(curFromShape[j + 2], curToShape[j + 2], te) * burstScale;
-    const ly = lerp(curFromShape[j + 1], curToShape[j + 1], te);
+    const lx = lerp(curFromShape.pos[j], curToShape.pos[j], te) * burstScale;
+    const lz = lerp(curFromShape.pos[j + 2], curToShape.pos[j + 2], te) * burstScale;
+    const ly = lerp(curFromShape.pos[j + 1], curToShape.pos[j + 1], te);
     const wx = lx * cosY + lz * sinY, wz = -lx * sinY + lz * cosY;
     const r = Math.hypot(wx, wz);
     // particles loitering low and wide feed the global proximity
@@ -1736,11 +1846,21 @@ function animate(now) {
       // is slowest at frontal multiples of 2pi (X/M stay crisp and
       // readable) and fastest at the back, so the turning, breathing
       // volume never dwells edge-on to the camera. Runs through morphs
-      // at the same average rate; the lerp absorbs drag-release offsets
-      // over ~0.25 s instead of snapping (autoTheta resynced in endDrag).
-      autoTheta += AUTO_ROT_SPEED * dt;
-      const autoTarget = autoYawFromTheta(autoTheta);
-      sculpture.rotation.y = lerp(sculpture.rotation.y, autoTarget, 1 - Math.pow(0.02, dt));
+      // at the same average rate. v13: while a drag fling still carries
+      // the sculpture (|rotVel| above threshold) auto-rotate stays
+      // disengaged and inertia alone decays; once it settles, theta is
+      // resynced EXACTLY (Newton) to the current yaw and blends back
+      // in ~0.25 s with no snap. Theta wraps mod 2pi; the target is
+      // shifted by whole turns to the equivalent nearest current yaw.
+      if (Math.abs(rotVel) < 0.35) {
+        if (!autoEngaged) { syncAutoThetaToYaw(sculpture.rotation.y); autoEngaged = true; }
+        autoTheta = (autoTheta + AUTO_ROT_SPEED * dt) % (Math.PI * 2);
+        let autoTarget = autoYawFromTheta(autoTheta);
+        autoTarget += Math.PI * 2 * Math.round((sculpture.rotation.y - autoTarget) / (Math.PI * 2));
+        sculpture.rotation.y = lerp(sculpture.rotation.y, autoTarget, 1 - Math.pow(0.02, dt));
+      } else {
+        autoEngaged = false; // fling still carrying the sculpture: inertia only
+      }
     } else if (!morphSpring.active) {
       sculpture.rotation.y = lerp(sculpture.rotation.y, idleYawBase, 1 - Math.pow(0.08, dt)); // reduced motion: rest frontal
     }
