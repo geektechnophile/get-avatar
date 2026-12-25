@@ -312,6 +312,8 @@ scene.add(haloSpot, haloSpot.target);
           vec3 bot = vec3(0.45, 0.49, 0.56);
           vec3 col = mix(uFogColor, top, smoothstep(0.015, 0.72, h));
           col = mix(bot, col, smoothstep(-0.22, 0.015, h));
+          float trGlow = pow(max(dot(d, normalize(vec3(0.45, 0.72, -0.35))), 0.0), 3.0);
+          col += vec3(0.05, 0.055, 0.06) * trGlow; // high-key bloom, top-right
           // subtle seamless atmosphere noise (radial gradient depth cue)
           float n1 = fbm(d * 3.1 + vec3(0.0, h * 2.0, 0.0));
           float n2 = fbm(d * 9.0 + vec3(7.3));
@@ -479,7 +481,7 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     // rim edge band: thin light/groove outline that defines this disc's
     // boundary in the top-down view (ripples with dynamic discs)
     const bandMat = new THREE.MeshStandardMaterial({
-      map: leatherTex, color: i % 2 ? 0xdde3ea : 0x565f6a, roughness: 0.95, metalness: 0,
+      map: leatherTex, color: i % 2 ? 0xdde3ea : 0x565f6a, roughness: 0.95, metalness: 0, emissive: i % 2 ? 0x9fc9d8 : 0x000000, emissiveIntensity: i % 2 ? 0.35 : 0,
       roughnessMap: leatherTex, bumpMap: leatherTex, bumpScale: 0.01, envMapIntensity: 0.2,
       transparent: true, opacity: i % 2 ? 0.55 : 0.45,
     });
@@ -787,7 +789,8 @@ const cage = new THREE.Mesh(
         float contact = glow + cursorGlow;
         // base web opacity is 0.0 — alpha comes only from contact zones
         float contactVis = smoothstep(0.03, 0.18, contact); // hard threshold: no permanent grid
-        float a = (line * (glow * 1.1 + cursorGlow * 1.3) + contact * nodeMask * 1.25 + glow * 0.35 + cursorGlow * 0.20) * contactVis;
+        float baseDots = nodeMask * 0.10 + line * 0.018; // faint hologram dot-matrix at rest
+        float a = baseDots + (line * (glow * 1.1 + cursorGlow * 1.3) + contact * nodeMask * 1.25 + glow * 0.35 + cursorGlow * 0.20) * contactVis;
         vec3 col = mix(vec3(0.82, 0.90, 0.98), vec3(0.95, 1.0, 1.05), clamp(glow * 1.6, 0.0, 1.0));
         gl_FragColor = vec4(col, a);
       }`,
@@ -950,6 +953,35 @@ function mountainMaterial(baseY, topY, opacity, seed) {
   }
 });
 
+/* blurred background typography (v10): oversized uppercase words drifting
+   on a slow ticker behind the sculpture, heavily blurred (out-of-focus
+   backdrop print). Rendered in-scene so it shares fog/depth with the world. */
+const typoTex = (() => {
+  const sharp = document.createElement('canvas'); sharp.width = 2048; sharp.height = 256;
+  const sg = sharp.getContext('2d');
+  sg.fillStyle = '#000'; sg.fillRect(0, 0, 2048, 256);
+  sg.font = '700 118px "Arial Narrow", Arial, sans-serif';
+  try { sg.letterSpacing = '16px'; } catch (e) { /* older canvas impls */ }
+  sg.fillStyle = '#fff'; sg.textBaseline = 'middle'; sg.textAlign = 'left';
+  sg.fillText('FUNGIBLE  •  POSITIVE SUM  •  ONCHAIN COMMUNITY  •  IGLOO INC  •  ', 10, 140);
+  const cv = document.createElement('canvas'); cv.width = 2048; cv.height = 256;
+  const g = cv.getContext('2d');
+  try { g.filter = 'blur(7px)'; } catch (e) { /* fall back to sharp */ }
+  g.drawImage(sharp, -10, -6);
+  try { g.filter = 'none'; } catch (e) { /* noop */ }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+})();
+const typoPlane = new THREE.Mesh(
+  new THREE.PlaneGeometry(46, 7),
+  new THREE.MeshBasicMaterial({ map: typoTex, transparent: true, opacity: 0.13, depthWrite: false, fog: false })
+);
+typoPlane.position.set(0, 0.9, -15);
+typoPlane.renderOrder = -6;
+scene.add(typoPlane);
+
 /* ---------------- GPU particle morph system (lit, v2) ---------------- */
 const sculpture = new THREE.Group(); sculpture.position.y = 0.08; scene.add(sculpture);
 const pGeo = new THREE.BufferGeometry();
@@ -978,6 +1010,7 @@ const pUniforms = {
   uCurlGain: { value: FLUID.curlGain },
   uMorphVel: { value: 0 }, // morph spring velocity, fed from the CPU solver
   uPtrDir: { value: new THREE.Vector3(1, 0, 0) }, // pointer velocity dir (local)
+  uPulseT: { value: 1 }, uPulseAmp: { value: 0 },
 };
 const pMat = new THREE.ShaderMaterial({
   uniforms: pUniforms, transparent: true, depthWrite: false,
@@ -989,6 +1022,7 @@ const pMat = new THREE.ShaderMaterial({
     varying float vShade, vGlow, vY, vAO, vDepth;
     varying vec3 vNormal;
     varying vec3 vNormalW;
+    varying vec3 vLocalPos;
     // true curl noise (v5): finite-difference curl of a trig vector field
     // — divergence-free, so the flow swirls coherently like a liquid
     // instead of pushing particles around independently.
@@ -1090,6 +1124,7 @@ const pMat = new THREE.ShaderMaterial({
       vec3 nLocal = normalize(mix(radN, sd, 0.45));
       vNormal = normalize(normalMatrix * nLocal);
       vNormalW = normalize(mat3(modelMatrix) * nLocal);
+      vLocalPos = pos;
       // AO approximation: darker toward the axis and the lower body
       float radialD = length(pos.xz);
       vAO = (0.74 + 0.26 * smoothstep(0.05, 0.95, radialD))
@@ -1104,11 +1139,12 @@ const pMat = new THREE.ShaderMaterial({
       gl_PointSize = uSize * (0.65 + aSeed.y * 0.8) * uScale / max(0.1, -mv.z);
     }`,
   fragmentShader: /* glsl */`
-    uniform float uOpacity, uFogDensity, uHaloLift;
+    uniform float uOpacity, uFogDensity, uHaloLift, uPulseT, uPulseAmp;
     uniform vec3 uFogColor;
     varying float vShade, vGlow, vY, vAO, vDepth;
     varying vec3 vNormal;
     varying vec3 vNormalW;
+    varying vec3 vLocalPos;
     void main(){
       float d = length(gl_PointCoord - 0.5);
       if (d > 0.5) discard;
@@ -1127,6 +1163,12 @@ const pMat = new THREE.ShaderMaterial({
       vec3 col = mix(shadow, mid, smoothstep(0.02, 0.55, lum));
       col = mix(col, lite, smoothstep(0.52, 1.0, lum));
       col += vec3(0.20, 0.23, 0.26) * pow(upFacing, 3.0) * uHaloLift;
+      // icy cyan-white emissive flare sweeping across the volume (v10)
+      vec3 pulseC = mix(vec3(0.45, 0.30, 0.25), vec3(-0.45, 0.05, 0.25), clamp(uPulseT, 0.0, 1.0));
+      float pulseD = length(vLocalPos - pulseC);
+      float pulseGlow = exp(-pulseD * pulseD * 7.0) * uPulseAmp * (1.0 - clamp(uPulseT, 0.0, 1.0));
+      col = mix(col, vec3(0.82, 0.97, 1.05), clamp(pulseGlow, 0.0, 1.0) * 0.85);
+      col += vec3(0.35, 0.55, 0.65) * pulseGlow * 0.6;
       col = mix(col, vec3(0.85, 0.97, 1.02), clamp(vGlow, 0.0, 1.0) * 0.5);
       float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth);
       col = mix(col, uFogColor, fogF * 0.85);
@@ -1395,6 +1437,10 @@ function switchTo(idx, dir = 1, intensity = 1) {
   gsap.fromTo(haloLight, { intensity: 68 }, { intensity: 40, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
   gsap.fromTo(haloSpot, { intensity: 65 }, { intensity: 42, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
   gsap.fromTo(pUniforms.uHaloLift, { value: 1.55 }, { value: 1, duration: 1.1, ease: 'power2.out', overwrite: 'auto' });
+  gsap.killTweensOf(pUniforms.uPulseT); gsap.killTweensOf(pUniforms.uPulseAmp);
+  pUniforms.uPulseT.value = 0; pUniforms.uPulseAmp.value = 1.15;
+  gsap.to(pUniforms.uPulseT, { value: 1, duration: 1.15, ease: 'power2.inOut' });
+  gsap.to(pUniforms.uPulseAmp, { value: 0, duration: 1.15, ease: 'power2.out' });
   // cage hits during the burst are spawned from real sampled contacts
   // in sampleCollisions() — the web only lights where particles arrive
   rotVel += dir * 0.55;
@@ -1422,6 +1468,7 @@ addEventListener('keydown', (e) => {
 /* ---------------- pointer: drag rotate / ray stir / swipe ---------------- */
 let dragging = false, lastX = 0, lastY = 0, downX = 0, downY = 0, downT = 0;
 let rotVel = 0, stirTarget = 0, lastDragDx = 0;
+let idleYawBase = 0; // nearest frontal yaw captured at morph settle
 let pointerSeen = false;
 const pointerNDC = new THREE.Vector2(0, 0);
 const prevPointerNDC = new THREE.Vector2(0, 0);
@@ -1472,6 +1519,7 @@ stage.addEventListener('pointercancel', endDrag);
 stage.addEventListener('pointerleave', () => { pointerSeen = false; stirTarget = 0; ringsFrozen = false; });
 
 /* ---------------- resize / adaptive resolution ---------------- */
+let camBaseY = 2.2, camBaseZ = 7.2, camLookY = 0.32;
 function onResize() {
   const w = stage.clientWidth, h = stage.clientHeight;
   if (!w || !h) return;
@@ -1494,6 +1542,7 @@ function onResize() {
   const elev = 0.26, LOOK_Y = 0.32;
   camera.position.set(0, LOOK_Y + Math.sin(elev) * D, Math.cos(elev) * D);
   camera.lookAt(0, LOOK_Y, 0);
+  camBaseY = camera.position.y; camBaseZ = camera.position.z; camLookY = LOOK_Y;
   camera.updateProjectionMatrix();
   const dbH = renderer.domElement.height;
   pUniforms.uScale.value = dbH / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
@@ -1584,6 +1633,7 @@ function animate(now) {
     }
     if (Math.abs(1 - morphSpring.x) < 0.0025 && Math.abs(morphSpring.v) < 0.02) {
       morphSpring.x = 1; morphSpring.v = 0; morphSpring.active = false;
+      idleYawBase = Math.round(sculpture.rotation.y / (Math.PI * 2)) * Math.PI * 2; // settle facing front
       if (!chimePlayed) { chimePlayed = true; AudioEngine.chime(lastSwitchDir); }
     }
     pUniforms.uMorph.value = morphSpring.x;
@@ -1604,9 +1654,15 @@ function animate(now) {
 
   // rotation: idle drift + drag inertia decay
   if (!dragging) {
-    sculpture.rotation.y += rotVel * dt + (REDUCED ? 0 : 0.14 * dt);
-    sculpture.rotation.x = lerp(sculpture.rotation.x, 0, 1 - Math.pow(0.02, dt));
+    sculpture.rotation.y += rotVel * dt;
     rotVel *= Math.pow(0.06, dt);
+    if (!morphSpring.active) {
+      // gentle cinematic oscillation around the frontal axis instead of a
+      // continuous spin, so flat letterforms (X, M) stay readable
+      const idleTarget = REDUCED ? idleYawBase : idleYawBase + Math.sin(now * 0.0004) * 0.30;
+      sculpture.rotation.y = lerp(sculpture.rotation.y, idleTarget, 1 - Math.pow(0.08, dt));
+    }
+    sculpture.rotation.x = lerp(sculpture.rotation.x, 0, 1 - Math.pow(0.02, dt));
   }
 
   // pointer ray in sculpture-local space (radial stir)
@@ -1665,6 +1721,14 @@ function animate(now) {
   fogRingMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
   mountainTime.value = now / 1000;
   if (!gsap.isTweening(haloLight)) haloLight.intensity = 40 + Math.sin(now * 0.0011) * 2.5;
+
+  // subtle camera breathing: slow pitch/orbit drift around the resize pose
+  camera.position.y = camBaseY + Math.sin(now * 0.00021) * 0.05;
+  camera.position.z = camBaseZ + Math.cos(now * 0.00017) * 0.07;
+  camera.lookAt(0, camLookY, 0);
+  // typography ticker drift + parallax against sculpture yaw
+  typoTex.offset.x = (now * 0.000008) % 1;
+  typoPlane.position.x = Math.sin(sculpture.rotation.y) * 1.4;
 
   composer.render();
   if (firstFrame) { firstFrame = false; loaderEl.classList.add('done'); }

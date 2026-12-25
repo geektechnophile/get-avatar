@@ -219,3 +219,24 @@ towering far range, a **Fata Morgana** inverted shimmering echo at the horizon l
 whiteout-flat slate→snow grading with groove carving, a pink **alpenglow** band on high
 faces, vertex-shimmer ridgelines, and a slow **blowing-snow erase band** that wipes the
 lower slopes so peaks hang and vanish in cycles.
+
+## v10 — frame-matched motion & state (from user frame analysis)
+
+- **Hero rotation** — continuous idle spin replaced by a gentle ±17° oscillation around
+  the frontal axis; at morph settle the yaw snaps (via the oscillation lerp) to the
+  nearest frontal multiple of 2π, so the X/M silhouettes read crisply instead of in
+  arbitrary foreshortened profiles. Drag inertia still applies during interaction.
+- **Emissive pulse** — on every switch, an icy cyan-white flare (`uPulseT/uPulseAmp`)
+  sweeps right-to-left across the volume centre with a tight Gaussian falloff,
+  sampled in sculpture-local space (`vLocalPos`).
+- **Containment cylinder** — the Voronoi cage gains a faint always-on **dot-matrix
+  hologram** base (feature-point dots at ~0.10 alpha + hairline edges at 0.018) under
+  the contact-driven illumination, matching the translucent hologram cylinder in frame.
+- **Background typography** — oversized blurred uppercase words
+  ("FUNGIBLE • POSITIVE SUM • ONCHAIN COMMUNITY • IGLOO INC") drift on a slow ticker
+  (texture offset) with yaw parallax, in-scene on a backdrop plane.
+- **Camera** — subtle breathing drift (±0.05y / ±0.07z, slow sines) around the
+  responsive resize pose: gentle pitch shift without fighting user framing.
+- **Tone/materials** — pedestal channel bands gain cyan-white strip emission on the
+  light grooves; dome gains a high-key top-right bloom term; proportions unchanged
+  (X ≈40% height, inner pedestal ≈38% width, halo in the top ~12%).
