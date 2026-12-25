@@ -26,6 +26,11 @@
       selector shifts with rotation/morph momentum.
    9. Audio — whoosh intensity ∝ drag velocity, settle chime, and
       master lowpass brightness follows burst/stir energy.
+   10. v11 avatar noise oscillation — settled particles oscillate in a
+      fixed small volume around their home anchor under a coherent
+      noise field + per-particle micro phase (edge-tapered, hard-capped,
+      settled-gated), with a travelling brightness shimmer; the
+      silhouette shimmers but stays distinct.
    ============================================================ */
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -997,7 +1002,11 @@ let pSeedData = null;
 // Fluid simulation parameters (v6): single source of truth for the
 // particle solver tuning — viscosity, cohesion, damping (spring ζ),
 // turbulence gain and momentum trail. Mirrored into shader uniforms.
-const FLUID = { viscosity: 0.55, cohesion: 0.35, damping: 0.98, curlGain: 1.0, momentum: 0.5 };
+const FLUID = {
+  viscosity: 0.55, cohesion: 0.35, damping: 0.98, curlGain: 1.0, momentum: 0.5,
+  noiseOsc: 0.038,    // v11: settled noise-oscillation amplitude, world units (hard-capped in shader)
+  noiseShimmer: 1.0,  // v11: travelling brightness / point-size shimmer gain
+};
 const pUniforms = {
   uTime: { value: 0 }, uMorph: { value: 1 }, uBurst: { value: 0 },
   uStir: { value: 0 },
@@ -1011,15 +1020,17 @@ const pUniforms = {
   uMorphVel: { value: 0 }, // morph spring velocity, fed from the CPU solver
   uPtrDir: { value: new THREE.Vector3(1, 0, 0) }, // pointer velocity dir (local)
   uPulseT: { value: 1 }, uPulseAmp: { value: 0 },
+  uNoiseAmp: { value: REDUCED ? 0 : FLUID.noiseOsc },
+  uNoiseShimmer: { value: REDUCED ? 0 : FLUID.noiseShimmer },
 };
 const pMat = new THREE.ShaderMaterial({
   uniforms: pUniforms, transparent: true, depthWrite: false,
   vertexShader: /* glsl */`
     attribute vec3 aTarget;
     attribute vec4 aSeed;
-    uniform float uTime, uMorph, uBurst, uStir, uScale, uSize, uViscosity, uCohesion, uCurlGain, uMorphVel;
+    uniform float uTime, uMorph, uBurst, uStir, uScale, uSize, uViscosity, uCohesion, uCurlGain, uMorphVel, uNoiseAmp, uNoiseShimmer;
     uniform vec3 uRayO, uRayD, uPtrDir;
-    varying float vShade, vGlow, vY, vAO, vDepth;
+    varying float vShade, vGlow, vY, vAO, vDepth, vShimmer;
     varying vec3 vNormal;
     varying vec3 vNormalW;
     varying vec3 vLocalPos;
@@ -1048,6 +1059,20 @@ const pMat = new THREE.ShaderMaterial({
       vec3 c2 = curlOf(p * 2.6 + vec3(3.7), t * 1.6);
       return normalize(c1 * 0.20 + c2 * 0.07 + vec3(0.001));
     }
+    // Coherent trig-noise vector field (v11): sampled at the anchor
+    // position (no per-particle seed offset), so neighbours displace
+    // together and the surface texture crawls organically instead of
+    // points scattering independently. Each component is a sine in
+    // [-1, 1]; scaled by 1/sqrt(3) the vector length is <= 1, which is
+    // what makes the oscillation volume strictly bounded.
+    vec3 noiseField(vec3 p, float t){
+      vec3 q = p * 1.85;
+      return vec3(
+        sin(q.y * 1.65 + t * 1.15 + 1.7 * sin(q.z * 1.25 - t * 0.85)),
+        sin(q.z * 1.45 - t * 0.95 + 1.7 * sin(q.x * 1.15 + t * 0.70)),
+        sin(q.x * 1.80 + t * 0.80 + 1.7 * sin(q.y * 1.35 - t * 0.65))
+      ) * 0.57735;
+    }
     void main(){
       // per-particle staggered smootherstep: delayed springs, no straight shots
       float t = clamp(uMorph * (1.0 + uViscosity * 0.55) - aSeed.x * (0.22 + uViscosity * 0.38), 0.0, 1.0);
@@ -1058,8 +1083,9 @@ const pMat = new THREE.ShaderMaterial({
       float ang = (uBurst * 2.3 + morphCurve * 1.35) * (aSeed.x - 0.35) * (0.75 + uViscosity * 0.5);
       float ca = cos(ang), sa = sin(ang);
       pos.xz = mat2(ca, -sa, sa, ca) * pos.xz;
+      vec3 anchor = pos; // v11: settled home point; oscillation stays bounded around this
       // curl-noise advection (mid-morph strongest) + burst spray
-      float curlAmt = (0.05 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.05 = idle internal flow
+      float curlAmt = (0.028 + uBurst * 0.62 + morphCurve * 0.30 + uStir * 0.16) * (0.55 + uViscosity * 0.75) * uCurlGain; // 0.028 = faint idle flow (v11 oscillation carries settled motion)
       vec3 curlDisp = curlish(pos, uTime) * curlAmt * (0.25 + aSeed.w * 0.55);
       float curlLen = length(curlDisp);
       if (curlLen > 0.60) curlDisp *= 0.60 / curlLen; // stability clamp: bounded advection
@@ -1078,6 +1104,38 @@ const pMat = new THREE.ShaderMaterial({
       float burstAmt = uBurst * (0.35 + aSeed.w * 0.85);
       pos += dir * burstAmt * 0.32 + radial * burstAmt * 0.25;
       pos.y += uBurst * (0.10 + aSeed.z * 0.25) * smoothstep(0.1, 1.2, position.y); // upward surge
+      // --- bounded noise oscillation (v11) ---
+      // Settled particles oscillate within a fixed small volume around
+      // their home anchor: a coherent noise-field sway (sampled at the
+      // anchor, so clusters move together) plus a per-particle micro
+      // oscillation along its seed direction. The displacement is a
+      // stateless function of (anchor, t) -- no integration, no drift --
+      // and is hard-capped, so the silhouette can shimmer but never
+      // wander. Gated to the settled state (per-particle arrival te,
+      // faded by morph-curve / burst / stir) and tapered near the outer
+      // surface (centre-distance > ~1.0) so edges stay crisp. Applied
+      // before the cage boundary compression below, so even this term
+      // is absorbed at the cylinder wall.
+      float settledP = smoothstep(0.80, 0.98, te);
+      float oscGate = settledP
+        * (1.0 - clamp(morphCurve, 0.0, 1.0) * 0.85)
+        * (1.0 - clamp(uBurst, 0.0, 1.0) * 0.85)
+        * (1.0 - clamp(uStir, 0.0, 1.0) * 0.55);
+      float edgeTaper = 1.0 - 0.55 * smoothstep(1.02, 1.55, length(anchor));
+      float microPhase = uTime * (1.6 + aSeed.x * 2.4) + aSeed.y * 6.2831;
+      vec3 oscCoherent = noiseField(anchor, uTime * 0.85) * (uNoiseAmp * 0.72);
+      vec3 oscMicro = dir * (sin(microPhase) * uNoiseAmp * 0.42 * (0.55 + aSeed.w * 0.65));
+      vec3 oscDisp = (oscCoherent + oscMicro) * oscGate * edgeTaper;
+      float oscLen = length(oscDisp);
+      float oscMax = uNoiseAmp * 1.15;
+      if (oscLen > oscMax) oscDisp *= oscMax / max(oscLen, 0.0001); // hard bound: fixed volume around anchor
+      pos += oscDisp;
+      // travelling shimmer signal (fragment brightness + point size):
+      // a coherent wave through the volume, same settled/edge gating.
+      float shimWave = sin(anchor.x * 6.5 + anchor.y * 4.6 - uTime * 2.3
+                         + 1.8 * sin(anchor.z * 5.2 + uTime * 1.25)
+                         + aSeed.x * 6.2831);
+      vShimmer = shimWave * oscGate * edgeTaper * uNoiseShimmer;
       // viscous boundary compression (v5): radial overshoot past the cage
       // is absorbed so particles slide tangentially along the boundary
       // and pile up naturally instead of clipping through it.
@@ -1136,12 +1194,12 @@ const pMat = new THREE.ShaderMaterial({
       vec4 mv = modelViewMatrix * vec4(pos, 1.0);
       vDepth = -mv.z;
       gl_Position = projectionMatrix * mv;
-      gl_PointSize = uSize * (0.65 + aSeed.y * 0.8) * uScale / max(0.1, -mv.z);
+      gl_PointSize = uSize * (0.65 + aSeed.y * 0.8) * (1.0 + vShimmer * 0.10) * uScale / max(0.1, -mv.z); // v11: shimmer +-10%
     }`,
   fragmentShader: /* glsl */`
     uniform float uOpacity, uFogDensity, uHaloLift, uPulseT, uPulseAmp;
     uniform vec3 uFogColor;
-    varying float vShade, vGlow, vY, vAO, vDepth;
+    varying float vShade, vGlow, vY, vAO, vDepth, vShimmer;
     varying vec3 vNormal;
     varying vec3 vNormalW;
     varying vec3 vLocalPos;
@@ -1157,6 +1215,7 @@ const pMat = new THREE.ShaderMaterial({
       float upFacing = clamp(vNormalW.y * 0.5 + 0.5, 0.0, 1.0);
       float topTerm = smoothstep(0.55, 0.98, upFacing);
       lum = clamp(mix(lum, 1.05, topTerm * 0.38 * uHaloLift), 0.0, 1.15);
+      lum = clamp(lum + vShimmer * 0.10, 0.0, 1.18); // v11 noise shimmer texture (settled-gated in vertex)
       vec3 shadow = vec3(0.40, 0.47, 0.58);
       vec3 mid = vec3(0.70, 0.76, 0.84);
       vec3 lite = vec3(0.93, 0.96, 1.0);
@@ -1565,7 +1624,10 @@ function sampleCollisions(dt) {
     const sd = pSeedData ? pSeedData[i * 4] : 0.5;
     const sdw = pSeedData ? pSeedData[i * 4 + 3] : 0.5;
     // mirror the vertex shader's viscous stagger so CPU-sampled positions
-    // track the GPU particles (same te curve, same burst radial scale)
+    // track the GPU particles (same te curve, same burst radial scale).
+    // v11 bounded oscillation is intentionally not mirrored here: it is
+    // settled-only, edge-tapered and hard-capped at ~0.044 world units,
+    // well below this sampler's cage/ring proximity thresholds.
     const tt = clamp(p * 1.3025 - sd * 0.429, 0, 1);
     const te = tt * tt * tt * (tt * (tt * 6 - 15) + 10);
     const burstScale = 1 + pUniforms.uBurst.value * (0.20 + sdw * 0.35);

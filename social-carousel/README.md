@@ -240,3 +240,37 @@ lower slopes so peaks hang and vanish in cycles.
 - **Tone/materials** — pedestal channel bands gain cyan-white strip emission on the
   light grooves; dome gains a high-key top-right bloom term; proportions unchanged
   (X ≈40% height, inner pedestal ≈38% width, halo in the top ~12%).
+
+## v11 — noise-driven bounded oscillation (avatar shimmer, silhouette-safe)
+
+Settled avatars now run a dedicated noise-oscillation layer in the particle
+vertex shader instead of relying on the faint idle curl:
+
+- **Fixed-volume oscillation** — each particle oscillates around its settled
+  home `anchor` (post-mix, post-swirl position). Displacement is the sum of a
+  **coherent noise field** (`noiseField`, sampled at the anchor with no
+  per-particle seed offset, so neighbours move together and surface texture
+  crawls organically) and a **per-particle micro-oscillation** along its seed
+  direction with individual phase/frequency (`aSeed.x/y/w`-driven). It is a
+  stateless function of `(anchor, t)` — no integration, so points always
+  return home; there is no drift to accumulate.
+- **Hard bound** — the noise vector is normalised (length <= 1) and the total
+  displacement is length-capped at `uNoiseAmp * 1.15` (~0.044 world units,
+  roughly one point spacing, far below the thinnest shape features).
+- **Silhouette stays distinct** — three guards: (1) a settled gate
+  (per-particle arrival `te`, faded by morph-curve / burst / stir) so the
+  term vanishes mid-flight and under pointer energy; (2) an **edge taper**
+  (centre-distance `smoothstep(1.02, 1.55)`) that drops amplitude to 45% at
+  the outer surface; (3) application *before* the cage boundary compression,
+  so even the residual is absorbed at the cylinder wall. The previous idle
+  curl base was reduced 0.05 -> 0.028 to compensate (morph/burst/stir curl
+  unchanged).
+- **Shimmering texture** — a coherent travelling wave (`vShimmer` varying,
+  same settled/edge gating) modulates fragment luminance (+/-0.10) and point
+  size (+/-10%), so brightness crawls across the volume in patches rather
+  than points twinkling independently.
+- **Config** — `FLUID.noiseOsc` / `FLUID.noiseShimmer` mirror into
+  `uNoiseAmp` / `uNoiseShimmer`; `prefers-reduced-motion` disables both.
+  Morph spring, burst, stir, cage, pedestal and palette are untouched. The
+  CPU collision sampler intentionally does not mirror this term (bounded
+  and settled-only, below its proximity thresholds).
