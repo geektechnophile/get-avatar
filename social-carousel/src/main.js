@@ -353,13 +353,34 @@ function radialFogFade(mat, innerR, outerR, strength = 1) {
   mat.customProgramCacheKey = () => `radial-fog-${innerR}-${outerR}-${strength}`;
   return mat;
 }
+/* Ice gradient (v9): disc 8 transitions gray rubber-leather -> pale ice
+   as radius increases, mixed in the fragment shader by world radius
+   (vRadialFade from radialFogFade) before the fog melt is applied. */
+function addIceGradient(mat, innerR, outerR) {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.onBeforeCompile = (shader) => {
+    if (prevCompile) prevCompile(shader);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>',
+      `#include <color_fragment>
+        {
+          float iceT = smoothstep(${innerR.toFixed(2)}, ${outerR.toFixed(2)}, vRadialFade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.60, 0.73, 0.84), iceT * 0.85);
+        }`);
+  };
+  mat.customProgramCacheKey = () => `ice-grad-${innerR}-${outerR}` + (prevKey ? '-' + prevKey() : '');
+  return mat;
+}
+
 /* Pedestal ripple (v5): vertex-stage wave chained after radialFogFade.
    Rings 2–5 (indices 1–4) bob from a shared proximity uniform driven by
    sampled particle energy near the base; rings 1, 6, 7 stay static. */
 const PED_UNIFORMS = { uPedTime: { value: 0 } };
 const pedestalRingUniforms = [];              // per-ring proximity uniform objects
-const pedestalRingProx = new Array(7).fill(0);    // smoothed per-ring influence
-const pedestalRingTarget = new Array(7).fill(0);  // this frame's sampled targets
+const pedestalRingProx = new Array(8).fill(0);    // smoothed per-ring influence
+const pedestalRingTarget = new Array(8).fill(0);  // this frame's sampled targets
+// dynamic discs by outer->inner index: discs 3,4,6,7 (innermost numbering)
+const PEDESTAL_DYNAMIC_RINGS = [1, 2, 4, 5];
 const pedestalRingRadii = [], pedestalRingTops = [];
 function addPedestalRipple(mat, amp, freq, phase, proxUniform) {
   const prevCompile = mat.onBeforeCompile;
@@ -371,7 +392,8 @@ function addPedestalRipple(mat, amp, freq, phase, proxUniform) {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uPedTime;\nuniform float uPedProxRing;')
       .replace('#include <project_vertex>', `{\n  float pedR = length(position.xz);\n  float pedGate = smoothstep(0.15, 1.1, pedR);\n  float pedWave = sin(pedR * ${freq.toFixed(2)} - uPedTime * 3.4 + ${phase.toFixed(2)});\n  transformed.y += pedWave * ${amp.toFixed(4)} * uPedProxRing * pedGate;
-  transformed.y += sin(pedR * ${(freq * 1.7).toFixed(2)} - uPedTime * 5.1 + ${(phase * 1.7).toFixed(2)}) * ${(amp * 0.35).toFixed(4)} * uPedProxRing * pedGate;\n  transformed.xz *= 1.0 + sin(pedR * ${(freq * 0.7).toFixed(2)} - uPedTime * 2.6 + ${(phase + 1.1).toFixed(2)}) * ${(amp * 0.85).toFixed(4)} * uPedProxRing * pedGate;\n}\n#include <project_vertex>`);
+  transformed.y += sin(pedR * ${(freq * 1.7).toFixed(2)} - uPedTime * 5.1 + ${(phase * 1.7).toFixed(2)}) * ${(amp * 0.35).toFixed(4)} * uPedProxRing * pedGate;
+  transformed.y += sin(uPedTime * 1.6 + ${(phase * 2.0).toFixed(2)}) * ${(amp * 0.55).toFixed(4)} * (0.35 + 0.65 * uPedProxRing) * pedGate; // whole-ring up/down bob\n  transformed.xz *= 1.0 + sin(pedR * ${(freq * 0.7).toFixed(2)} - uPedTime * 2.6 + ${(phase + 1.1).toFixed(2)}) * ${(amp * 0.85).toFixed(4)} * uPedProxRing * pedGate;\n}\n#include <project_vertex>`);
   };
   mat.customProgramCacheKey = () => `ped-ripple-${amp}-${freq}-${phase}` + (prevKey ? '-' + prevKey() : '');
   return mat;
@@ -390,53 +412,65 @@ function addPedestalRipple(mat, amp, freq, phase, proxUniform) {
 }
 const plinth = new THREE.Group(); stageGroup.add(plinth);
 {
-  const plinthTopTex = radialTexture(512, (g, s) => {
-    const grad = g.createRadialGradient(s/2, s/2, 10, s/2, s/2, s/2);
-    grad.addColorStop(0, '#9aa5b3'); grad.addColorStop(0.55, '#828c9a'); grad.addColorStop(0.85, '#a3adb9'); grad.addColorStop(1, '#98a2b0');
-    g.fillStyle = grad; g.fillRect(0, 0, s, s);
-    for (let r = 26; r < s/2; r += 26) {
-      g.beginPath(); g.arc(s/2, s/2, r, 0, Math.PI * 2);
-      g.shadowColor = 'rgba(255,255,255,.28)'; g.shadowBlur = 5;
-      g.strokeStyle = `rgba(255,255,255,${0.05 + Math.random() * 0.12})`; g.lineWidth = 1 + Math.random() * 1.4; g.stroke(); g.shadowBlur = 0;
+  // gray rubber-leather grain (v9): pebbled cells + creases + speckle,
+  // shared by every disc as map / bump / roughness (matte finish)
+  const leatherTex = radialTexture(512, (g, s) => {
+    g.fillStyle = '#8d959f'; g.fillRect(0, 0, s, s);
+    for (let i = 0; i < 2600; i++) {
+      const x = Math.random() * s, y = Math.random() * s, r = 2 + Math.random() * 6;
+      const shade = 108 + ((Math.random() * 72) | 0);
+      g.fillStyle = `rgba(${shade},${shade + 4},${shade + 10},${0.05 + Math.random() * 0.09})`;
+      g.beginPath(); g.ellipse(x, y, r, r * 0.62, Math.random() * Math.PI, 0, Math.PI * 2); g.fill();
     }
-    for (let i = 0; i < 1100; i++) {
-      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.06)' : 'rgba(20,28,40,.07)';
-      g.fillRect(Math.random() * s, Math.random() * s, 1.6, 1.6);
+    for (let i = 0; i < 650; i++) {
+      const x = Math.random() * s, y = Math.random() * s, r = 3 + Math.random() * 9;
+      g.strokeStyle = `rgba(52,58,66,${0.04 + Math.random() * 0.05})`;
+      g.lineWidth = 1;
+      g.beginPath(); g.arc(x, y, r, Math.random() * 6.28, Math.random() * 2 + 0.4); g.stroke();
+    }
+    for (let i = 0; i < 9000; i++) {
+      g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(30,36,44,.06)';
+      g.fillRect(Math.random() * s, Math.random() * s, 1.4, 1.4);
     }
   });
-  const sideBase = new THREE.MeshStandardMaterial({ color: 0x66707e, metalness: 0.22, envMapIntensity: 0.5 });
-  const topMat = radialFogFade(new THREE.MeshPhysicalMaterial({
-    map: plinthTopTex, color: 0xb9c2ce, roughness: 0.32, metalness: 0.04,
-    clearcoat: 0.5, clearcoatRoughness: 0.4, envMapIntensity: 0.7,
-    roughnessMap: plinthTopTex, bumpMap: plinthTopTex, bumpScale: 0.04,
-  }), 1.45, 2.7, 0.55);
+  leatherTex.wrapS = leatherTex.wrapT = THREE.RepeatWrapping;
+  leatherTex.repeat.set(3, 3);
+  const sideBase = new THREE.MeshStandardMaterial({ map: leatherTex, color: 0xbfc5cc, roughness: 0.94, metalness: 0, roughnessMap: leatherTex, bumpMap: leatherTex, bumpScale: 0.015, envMapIntensity: 0.25 });
+  const topMat = radialFogFade(new THREE.MeshStandardMaterial({
+    map: leatherTex, color: 0xb9bfc6, roughness: 0.93, metalness: 0,
+    roughnessMap: leatherTex, bumpMap: leatherTex, bumpScale: 0.015, envMapIntensity: 0.25,
+  }), 0.8, 1.6, 0.5);
   // v5: hierarchy of 7 nested rings stepping up to the plinth top (y=-1.24)
   // v7 hierarchy (numbered innermost -> outermost): discs 1-2 (inner pair)
   // static, discs 3-6 (four middle) dynamic, disc 7 (outermost) static.
   // Distinctness comes from wider spacing plus alternating cap/side tones.
+  // v9: 8 discs, innermost -> outermost = discs 1..8. Disc 1 (below the
+  // avatar) is halved to r=0.97; disc 8 (outermost) gradients leather->ice.
   const defs = [
-    { r: 3.55, y: -1.560 }, { r: 3.24, y: -1.515 }, { r: 2.94, y: -1.470 }, { r: 2.66, y: -1.425 },
-    { r: 2.40, y: -1.380 }, { r: 2.16, y: -1.335 }, { r: 1.94, y: -1.290 },
+    { r: 3.55, y: -1.605 }, { r: 3.20, y: -1.560 }, { r: 2.92, y: -1.515 }, { r: 2.62, y: -1.470 },
+    { r: 2.30, y: -1.425 }, { r: 1.95, y: -1.380 }, { r: 1.55, y: -1.335 }, { r: 0.97, y: -1.290 },
   ];
-  const discSideCols = [0x67707f, 0x525b68, 0x71808f, 0x5d6673, 0x7a8696, 0x646e7b, 0x707a89];
+  const discSideCols = [0xd6dbe1, 0xb4bcc4, 0xa7b0b9, 0xc0c6ce, 0xaeb6bf, 0xbcc2ca, 0xa9b1ba, 0xc3c9d1];
   defs.forEach((d, i) => {
     const sideMat = sideBase.clone();
     sideMat.color.set(discSideCols[i]);
     sideMat.roughness = i % 2 ? 0.28 : 0.55; // alternate satin / matte discs
     radialFogFade(sideMat, 2.0, 6.2, 0.65);
+    if (i === 0) addIceGradient(sideMat, 3.18, 3.55); // disc 8: leather -> ice
     pedestalRingRadii.push(d.r); pedestalRingTops.push(d.y + 0.05);
     const proxU = { value: 0 }; pedestalRingUniforms[i] = proxU;
-    const amp = [0, 0.055, 0.072, 0.064, 0.052, 0, 0][i]; // middle four discs only
+    const amp = [0, 0.060, 0.052, 0, 0.064, 0.072, 0, 0][i]; // discs 3,4,6,7 dynamic; 1,2,5,8 static
     if (amp > 0) addPedestalRipple(sideMat, amp, 6.5 - i * 0.7, i * 1.37, proxU);
     let mats = sideMat;
     if (i === defs.length - 1) {
       mats = [sideMat, topMat, sideMat]; // innermost disc keeps the frost top
     } else {
       const capMat = new THREE.MeshStandardMaterial({
-        color: i % 2 ? 0x99a4b3 : 0x7e8896, roughness: i % 2 ? 0.34 : 0.52,
-        metalness: 0.06, envMapIntensity: 0.65,
+        map: leatherTex, color: i % 2 ? 0xd0d6dd : 0xaab3bd, roughness: 0.93, metalness: 0,
+        roughnessMap: leatherTex, bumpMap: leatherTex, bumpScale: 0.015, envMapIntensity: 0.25,
       });
       radialFogFade(capMat, Math.max(1.2, d.r - 1.0), d.r + 1.7, 0.5);
+      if (i === 0) addIceGradient(capMat, 3.18, 3.55); // disc 8 cap: leather -> ice
       if (amp > 0) addPedestalRipple(capMat, amp, 6.5 - i * 0.7, i * 1.37, proxU);
       mats = [sideMat, capMat, sideMat];
     }
@@ -444,9 +478,10 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
     m.position.y = d.y; plinth.add(m);
     // rim edge band: thin light/groove outline that defines this disc's
     // boundary in the top-down view (ripples with dynamic discs)
-    const bandMat = new THREE.MeshBasicMaterial({
-      color: i % 2 ? 0xd7e0ea : 0x39414b, transparent: true,
-      opacity: i % 2 ? 0.42 : 0.32, fog: true,
+    const bandMat = new THREE.MeshStandardMaterial({
+      map: leatherTex, color: i % 2 ? 0xdde3ea : 0x565f6a, roughness: 0.95, metalness: 0,
+      roughnessMap: leatherTex, bumpMap: leatherTex, bumpScale: 0.01, envMapIntensity: 0.2,
+      transparent: true, opacity: i % 2 ? 0.55 : 0.45,
     });
     radialFogFade(bandMat, Math.max(1.2, d.r - 1.0), d.r + 1.7, 0.5);
     if (amp > 0) addPedestalRipple(bandMat, amp, 6.5 - i * 0.7, i * 1.37, proxU);
@@ -460,11 +495,11 @@ const plinth = new THREE.Group(); stageGroup.add(plinth);
   });
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4),
     new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, opacity: 0.85 }));
-  blob.rotation.x = -Math.PI / 2; blob.position.y = -1.23; blob.renderOrder = 1; plinth.add(blob);
+  blob.rotation.x = -Math.PI / 2; blob.position.y = -1.272; blob.renderOrder = 1; plinth.add(blob);
   // glossy rim catching the halo light (v3)
-  const rimMat = radialFogFade(new THREE.MeshPhysicalMaterial({ color: 0xaab6c4, roughness: 0.24, metalness: 0.05, clearcoat: 0.7, clearcoatRoughness: 0.3, envMapIntensity: 0.5 }), 1.7, 2.6, 0.45);
-  const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(1.82, 0.045, 14, 90), rimMat);
-  rimTorus.rotation.x = Math.PI / 2; rimTorus.position.y = -1.26; plinth.add(rimTorus);
+  const rimMat = radialFogFade(new THREE.MeshStandardMaterial({ map: leatherTex, color: 0xbfc5cc, roughness: 0.92, metalness: 0, roughnessMap: leatherTex, bumpMap: leatherTex, bumpScale: 0.015, envMapIntensity: 0.3 }), 0.8, 1.8, 0.4);
+  const rimTorus = new THREE.Mesh(new THREE.TorusGeometry(0.97, 0.04, 14, 72), rimMat);
+  rimTorus.rotation.x = Math.PI / 2; rimTorus.position.y = -1.255; plinth.add(rimTorus);
   // fog skirt melting the plinth base into the floor (v3)
   const skirt = new THREE.Mesh(
     new THREE.CylinderGeometry(3.5, 5.8, 0.42, 72, 1, true),
@@ -841,6 +876,80 @@ const dust = (() => {
   scene.add(dots);
 }
 
+/* distant ice ranges (v9): layered ridges in temperature-inversion fog.
+   - looming/towering: far range taller, vertically stretched
+   - fata morgana: mirrored, shimmering duplicate hanging inverted
+   - whiteout flat light: matte slate->snow gradient, pink alpenglow band
+     on high faces, groove shading for long-shadow carving
+   - blowing-snow band slowly erases lower slopes -> floating peaks
+   - vertex shimmer ripples ridgelines like turbulent air layers */
+const mountainTime = { value: 0 };
+function ridgeGeometry(seed, baseY, maxH) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-42, baseY - 0.5);
+  for (let x = -42; x <= 42; x += 2) {
+    const n = Math.pow(Math.abs(Math.sin(x * 0.13 + seed * 2.7) * 0.6 + Math.sin(x * 0.041 + seed * 5.3) * 0.4), 1.5);
+    shape.lineTo(x, baseY + n * maxH);
+  }
+  shape.lineTo(42, baseY - 0.5);
+  shape.closePath();
+  return new THREE.ShapeGeometry(shape);
+}
+function mountainMaterial(baseY, topY, opacity, seed) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: mountainTime, uBaseY: { value: baseY }, uTopY: { value: topY },
+      uOpacity: { value: opacity }, uSeed: { value: seed },
+    },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: /* glsl */`
+      uniform float uTime, uBaseY, uTopY, uSeed;
+      varying float vX; varying float vY;
+      void main(){
+        vX = position.x; vY = position.y;
+        vec3 pos = position;
+        float hn = clamp((pos.y - uBaseY) / max(uTopY - uBaseY, 0.001), 0.0, 1.0);
+        pos.y += sin(pos.x * 1.7 + uTime * 2.0 + uSeed * 17.0) * 0.035 * hn; // shimmering ridgeline
+        pos.x += sin(pos.y * 2.3 + uTime * 1.3 + uSeed * 9.0) * 0.015 * hn;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform float uTime, uBaseY, uTopY, uOpacity, uSeed;
+      varying float vX; varying float vY;
+      void main(){
+        float hn = clamp((vY - uBaseY) / max(uTopY - uBaseY, 0.001), 0.0, 1.0);
+        vec3 slate = vec3(0.34, 0.41, 0.52);
+        vec3 snow = vec3(0.84, 0.88, 0.92);
+        vec3 pink = vec3(0.99, 0.74, 0.64);
+        vec3 col = mix(slate, snow, smoothstep(0.12, 0.78, hn)); // whiteout flat light
+        float groove = 0.93 + 0.07 * sin(vX * 2.7 + uSeed * 31.0) * sin(vX * 0.7 - uSeed * 13.0);
+        col *= groove; // long-shadow carving
+        float glowBand = smoothstep(0.52, 0.82, hn) * (1.0 - smoothstep(0.82, 1.0, hn));
+        col = mix(col, pink, glowBand * 0.32); // alpenglow on high faces
+        float band = 0.16 + 0.13 * sin(uTime * 0.11 + uSeed * 9.0);
+        float wob = sin(vX * 0.9 + uSeed * 7.0 + uTime * 0.3) * 0.05
+                  + sin(vX * 0.23 - uSeed * 3.0 - uTime * 0.17) * 0.03;
+        float a = uOpacity * smoothstep(band, band + 0.22, hn + wob); // blowing-snow erase
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+}
+[
+  { z: -34, maxH: 3.2, op: 0.50, seed: 1.7 },
+  { z: -26, maxH: 2.3, op: 0.65, seed: 4.2 },
+  { z: -19, maxH: 1.7, op: 0.80, seed: 8.1 },
+].forEach((cfg) => {
+  const baseY = -1.7;
+  const geo = ridgeGeometry(cfg.seed, baseY, cfg.maxH);
+  const mesh = new THREE.Mesh(geo, mountainMaterial(baseY, baseY + cfg.maxH, cfg.op, cfg.seed));
+  mesh.position.set(0, 0, cfg.z); mesh.renderOrder = -5; scene.add(mesh);
+  if (cfg.z === -34) { // fata morgana echo: inverted duplicate in the inversion layer
+    const mirage = new THREE.Mesh(geo, mountainMaterial(baseY, baseY + cfg.maxH, 0.16, cfg.seed + 40));
+    mirage.scale.y = -0.3; mirage.position.set(0, -1.495, cfg.z + 0.5); mirage.renderOrder = -5;
+    scene.add(mirage);
+  }
+});
+
 /* ---------------- GPU particle morph system (lit, v2) ---------------- */
 const sculpture = new THREE.Group(); sculpture.position.y = 0.08; scene.add(sculpture);
 const pGeo = new THREE.BufferGeometry();
@@ -1189,7 +1298,7 @@ function carouselDelta(i) { let d = ((i - carouselFloat) % 3 + 3) % 3; if (d > 1
 function updateFloorHud() {
   PLATFORMS.forEach((pl, i) => {
     const d = carouselDelta(i), a = d * 0.62, mesh = labelMeshes[pl.id], ad = Math.abs(d);
-    mesh.position.set(Math.sin(a) * 1.42, -1.218, Math.cos(a) * 1.42);
+    mesh.position.set(Math.sin(a) * 1.55, -1.272, Math.cos(a) * 1.55);
     mesh.rotation.y = a;
     const sc = 1 + 0.14 * clamp(1 - ad, 0, 1);
     mesh.scale.set(sc, sc, 1);
@@ -1197,7 +1306,7 @@ function updateFloorHud() {
     mesh.visible = ad < 1.45;
   });
   const cd = carouselDelta(currentIdx), ca = cd * 0.62;
-  bracket.position.set(Math.sin(ca) * 1.42, -1.206, Math.cos(ca) * 1.42);
+  bracket.position.set(Math.sin(ca) * 1.55, -1.260, Math.cos(ca) * 1.55);
   bracket.rotation.y = ca;
   const grip = 1 + clamp(Math.abs(morphSpring.v) * 0.10, 0, 0.22); // brackets breathe with spring velocity
   bracket.scale.set(grip, grip, 1);
@@ -1331,6 +1440,7 @@ stage.addEventListener('pointerdown', (e) => {
   rotVel = 0; lastDragDx = 0;
   document.getElementById('hint').classList.add('gone');
   updatePointerNDC(e.clientX, e.clientY);
+  ringsFrozen = Math.abs(pointerNDC.x) < 0.55 && Math.abs(pointerNDC.y) < 0.65; // press on avatar: rings stop
 });
 stage.addEventListener('pointermove', (e) => {
   updatePointerNDC(e.clientX, e.clientY);
@@ -1345,6 +1455,7 @@ stage.addEventListener('pointermove', (e) => {
 });
 function endDrag(e) {
   if (!dragging) return;
+  ringsFrozen = false; // release: ring set resumes
   dragging = false; stage.classList.remove('dragging');
   const totalDx = e.clientX - downX;
   const quick = performance.now() - downT < 350;
@@ -1358,7 +1469,7 @@ function endDrag(e) {
 }
 stage.addEventListener('pointerup', endDrag);
 stage.addEventListener('pointercancel', endDrag);
-stage.addEventListener('pointerleave', () => { pointerSeen = false; stirTarget = 0; });
+stage.addEventListener('pointerleave', () => { pointerSeen = false; stirTarget = 0; ringsFrozen = false; });
 
 /* ---------------- resize / adaptive resolution ---------------- */
 function onResize() {
@@ -1393,11 +1504,12 @@ onResize();
 
 /* ---------------- collision sampling (CPU estimate) ---------------- */
 let pedestalProxTarget = 0, pedestalProx = 0;
+let ringsFrozen = false; // click avatar (press) freezes the ring set
 function sampleCollisions(dt) {
   const p = clamp(morphSpring.x, 0, 1);
   const stride = Math.max(1, Math.floor(COUNT / 1400));
   const cosY = Math.cos(sculpture.rotation.y), sinY = Math.sin(sculpture.rotation.y);
-  for (let ri = 1; ri <= 4; ri++) pedestalRingTarget[ri] = 0;
+  for (const ri of PEDESTAL_DYNAMIC_RINGS) pedestalRingTarget[ri] = 0;
   let nearEnergy = 0, impactsSpawned = 0;
   for (let i = 0; i < COUNT; i += stride) {
     const j = i * 3;
@@ -1418,7 +1530,7 @@ function sampleCollisions(dt) {
     // per-ring proximity: Gaussian falloff from each ring's circle/top surface
     if (ly < 0.45) {
       const wy = ly + 0.08; // sculpture group world-Y offset
-      for (let ri = 1; ri <= 4; ri++) {
+      for (const ri of PEDESTAL_DYNAMIC_RINGS) {
         const dxr = r - pedestalRingRadii[ri];
         const dyr = wy - pedestalRingTops[ri];
         pedestalRingTarget[ri] += Math.exp(-(dxr * dxr + dyr * dyr) * 1.4) * 0.5;
@@ -1433,7 +1545,7 @@ function sampleCollisions(dt) {
   pedestalProxTarget = clamp(
     nearEnergy * 0.06 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.35
     + clamp(Math.abs(morphSpring.v) * 0.10 + Math.abs(rotVel) * 0.30, 0, 0.6) + 0.10, 0, 1);
-  for (let ri = 1; ri <= 4; ri++) {
+  for (const ri of PEDESTAL_DYNAMIC_RINGS) {
     const density = clamp(pedestalRingTarget[ri] * 0.035, 0, 1);
     pedestalRingTarget[ri] = clamp(density * 0.75 + pedestalProxTarget * 0.45, 0, 1);
   }
@@ -1530,13 +1642,15 @@ function animate(now) {
   updateCursorImpact(dt);
   // smooth per-ring proximity (staggered time constants => ripple influence
   // propagates across rings 2-5 and relaxes naturally when particles settle)
-  pedestalProx = lerp(pedestalProx, pedestalProxTarget, 1 - Math.pow(0.002, dt));
-  for (let ri = 1; ri <= 4; ri++) {
-    const k = 1 - Math.exp(-dt * (5.0 - ri * 0.55));
-    pedestalRingProx[ri] = lerp(pedestalRingProx[ri], pedestalRingTarget[ri], k);
-    if (pedestalRingUniforms[ri]) pedestalRingUniforms[ri].value = pedestalRingProx[ri];
-  }
-  PED_UNIFORMS.uPedTime.value = now / 1000;
+  if (!ringsFrozen) {
+    pedestalProx = lerp(pedestalProx, pedestalProxTarget, 1 - Math.pow(0.002, dt));
+    for (const ri of PEDESTAL_DYNAMIC_RINGS) {
+      const k = 1 - Math.exp(-dt * (5.0 - ri * 0.55));
+      pedestalRingProx[ri] = lerp(pedestalRingProx[ri], pedestalRingTarget[ri], k);
+      if (pedestalRingUniforms[ri]) pedestalRingUniforms[ri].value = pedestalRingProx[ri];
+    }
+    PED_UNIFORMS.uPedTime.value = now / 1000;
+  } // else: ring set holds its last deformation while the avatar is pressed
   const stirLevel = clamp(Math.abs(rotVel) * 0.35 + pUniforms.uBurst.value * 0.55 + pUniforms.uStir.value * 0.3, 0, 1);
   AudioEngine.setStir(stirLevel * 0.12);
   AudioEngine.setBrightness(pUniforms.uBurst.value * 0.65 + stirLevel * 0.35);
@@ -1549,6 +1663,7 @@ function animate(now) {
   haloMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
   fogBankMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
   fogRingMats.forEach((m) => { m.uniforms.uTime.value = now / 1000; });
+  mountainTime.value = now / 1000;
   if (!gsap.isTweening(haloLight)) haloLight.intensity = 40 + Math.sin(now * 0.0011) * 2.5;
 
   composer.render();

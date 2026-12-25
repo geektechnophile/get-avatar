@@ -196,3 +196,26 @@ side arrows rendering as tiny hooks; particle volume too dark/grey.
   gradient + FogExp2 carry the atmosphere, no smudge bands.
 - **Arrows** — hairline SVGs redrawn long (72-unit paths) so they render as the
   reference's extended lines instead of centred hooks after viewBox normalization.
+
+## v9 — leather discs, halved podium, click-freeze, ice-gradient outer disc, mirage mountains
+
+Pedestal (numbered innermost → outermost, 8 discs):
+1. **Gray rubber leather, matte** — a procedural pebbled-grain texture (cells, creases,
+   speckle) is now the map/bump/roughness for every disc side, cap, rim band and the
+   top disc: roughness ≈0.93, metalness 0, no clearcoat gloss anywhere.
+2. **Disc 1 (below the avatar) halved** — radius 1.94 → **0.97**, a small podium;
+   labels/bracket reseated onto disc 2's exposed annulus (r=1.55), blob shadow and rim
+   torus follow.
+3. **Click avatar → rings stop** — pressing on the central avatar area freezes the whole
+   ring set (time and proximity hold their last values); releasing resumes.
+4. **Static/dynamic split** — discs **1, 2, 5, 8 static**; discs **3, 4, 6, 7 dynamic**
+   with wave + second harmonic + radial swell **plus a new whole-ring up/down bob**.
+5. **Disc 8 leather → ice** — outermost disc gradients in-shader from gray leather at
+   its inner edge to pale ice at its outer radius (custom `addIceGradient` chained
+   before the fog melt).
+
+Background — distant ice ranges in inversion fog (3 silhouette layers at z=-19/-26/-34):
+towering far range, a **Fata Morgana** inverted shimmering echo at the horizon line,
+whiteout-flat slate→snow grading with groove carving, a pink **alpenglow** band on high
+faces, vertex-shimmer ridgelines, and a slow **blowing-snow erase band** that wipes the
+lower slopes so peaks hang and vanish in cycles.
