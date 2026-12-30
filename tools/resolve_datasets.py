@@ -83,11 +83,12 @@ def fetch_hf(entry):
               f'Install with `pip install huggingface_hub` or download manually from {entry["url"]}')
         return False
     os.makedirs(dest, exist_ok=True)
+    _repo_type = entry.get('repo_type', 'model')  # sewfactory dataset needs 'dataset'
     if entry.get('file'):
-        path = hf_hub_download(entry['repo'], entry['file'], local_dir=dest)
+        path = hf_hub_download(entry['repo'], entry['file'], repo_type=_repo_type, local_dir=dest)
         print(f'[hf] {entry["id"]}: {path}')
     else:
-        path = snapshot_download(entry['repo'], local_dir=dest)
+        path = snapshot_download(entry['repo'], repo_type=_repo_type, local_dir=dest)
         print(f'[hf] {entry["id"]}: {path}')
     return True
 
