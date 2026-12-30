@@ -112,13 +112,11 @@ class DeepFashionDataset(torch.utils.data.Dataset):
         image = PIL.Image.open(fname).convert('RGB')
         return image
 
-def load_source_appearance(img_fn):
+def load_source_appearance(img_fn, img_size=384):
     ref_img = PIL.Image.open(img_fn).convert('RGB')
-    h, w = ref_img.size
-    min_size, max_size = min(h, w), max(h, w)
-    pad_ref_img = T.Pad(padding=(int((max_size - h) / 2) , int((max_size - w) / 2)), fill=255)(ref_img)
+    pad_ref_img = _square_pad(ref_img)
     img_tensor = T.Compose([
-                            T.Resize((384, 384)),
+                            T.Resize((int(img_size), int(img_size))),
                             T.ToTensor()
                         ])(pad_ref_img)
     return img_tensor.unsqueeze(0), img_fn
@@ -156,10 +154,13 @@ if __name__ == "__main__":
     if args.test_type == "real":
         fns = [os.path.join(args.data_root, fn) for fn in os.listdir(args.data_root) if is_img_file(fn)]
         for idx, fn in enumerate(fns):
-            img_tensor, img_fn = load_source_appearance(fn)
+            img_tensor, img_fn = load_source_appearance(fn, img_size=img_size)
             dataname = os.path.basename(img_fn).split(".")[0]
 
-            output = shape_model(img_tensor.to(device), return_stitches=True)
+            # Full edge-similarity matrix (no top-k gather): stitch indices
+            # then refer to the canonical (panel, edge) flattening used by
+            # the shared greedy decoder at export.
+            output = shape_model(img_tensor.to(device), return_stitches=False)
             _, _, prediction_img = shape_dataset.save_prediction_single(output, 
                                                                         dataname=dataname, 
                                                                         save_to=args.save_root, 

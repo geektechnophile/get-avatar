@@ -374,13 +374,19 @@ class ComposedPatternLoss():
             
         if 'rotation' in self.l_components:
             # independent from panel loop origin by design
-            rot_loss = self.regression_loss(preds['rotations'], ground_truth['rotations'])
+            if self.config.get('rotation_translation_mode', 'mse_legacy') == 'paper':
+                rot_loss = self._rotation_paper_loss(preds['rotations'], ground_truth['rotations'])
+            else:
+                rot_loss = self.regression_loss(preds['rotations'], ground_truth['rotations'])
             full_loss += rot_loss
             loss_dict.update(rotation_loss=rot_loss)
-        
+
         if 'translation' in self.l_components:
             # independent from panel loop origin by design
-            translation_loss = self.regression_loss(preds['translations'], ground_truth['translations'])
+            if self.config.get('rotation_translation_mode', 'mse_legacy') == 'paper':
+                translation_loss = self._translation_paper_loss(preds['translations'], ground_truth['translations'])
+            else:
+                translation_loss = self.regression_loss(preds['translations'], ground_truth['translations'])
             full_loss += translation_loss
             loss_dict.update(translation_loss=translation_loss)
 
@@ -396,6 +402,51 @@ class ComposedPatternLoss():
             loss_dict.update(segm_loss=segm_loss)
 
         return full_loss, loss_dict
+
+    # ------- paper-fidelity loss modes (Section 4.2.1) -------
+    def _support_vector_shape_loss(self, pred_outlines, gt_aug_outlines, gt_num_edges):
+        """L_shape in metric (cm) space: mean Euclidean distance between
+        predicted and GT support vectors (all-pairs point differences,
+        Eqs. (4)-(5)), evaluated only on non-empty panels. Legacy mode used
+        MSE in per-component standardized space, which distorts the metric.
+        """
+        aug_pred = self.pred_to_aug_outlines(pred_outlines)  # standardized (b, panel, pairs, 2)
+        scale = torch.tensor(self.gt_outline_stats["scale"], device=aug_pred.device,
+                             dtype=aug_pred.dtype)[:2]
+        shift = torch.tensor(self.gt_outline_stats["shift"], device=aug_pred.device,
+                             dtype=aug_pred.dtype)[:2]
+        pred_cm = aug_pred[..., :2] * scale + shift
+        gt_cm = gt_aug_outlines[..., :2].to(aug_pred.dtype) * scale + shift
+        dists = torch.norm(pred_cm - gt_cm, dim=-1)  # (b, panel, pairs)
+        b, n_panel = dists.shape[0], dists.shape[1]
+        panel_active = (gt_num_edges.view(b, n_panel) > 0).to(dists.dtype)
+        mask = panel_active.unsqueeze(-1).expand_as(dists)
+        denom = mask.sum().clamp(min=1.0)
+        return (dists * mask).sum() / denom
+
+    def _rotation_paper_loss(self, pred_rotations, gt_rotations):
+        """Rotation error in metric space: de-standardize quaternions,
+        project to S^3, loss = mean(1 - |<q_pred, q_gt>|) (chordal geodesic
+        surrogate). Legacy MSE on per-component standardized quaternions
+        leaves the SO(3) manifold."""
+        scale = torch.tensor(self.gt_rotation_stats["scale"], device=pred_rotations.device,
+                             dtype=pred_rotations.dtype)
+        shift = torch.tensor(self.gt_rotation_stats["shift"], device=pred_rotations.device,
+                             dtype=pred_rotations.dtype)
+        p = torch.nn.functional.normalize(pred_rotations * scale + shift, dim=-1)
+        g = torch.nn.functional.normalize(gt_rotations.to(pred_rotations.dtype) * scale + shift, dim=-1)
+        dot = (p * g).sum(dim=-1).abs().clamp(max=1.0)
+        return (1.0 - dot).mean()
+
+    def _translation_paper_loss(self, pred_translations, gt_translations):
+        """Translation error in metric (cm) space: mean Euclidean norm."""
+        scale = torch.tensor(self.gt_translation_stats["scale"], device=pred_translations.device,
+                             dtype=pred_translations.dtype)
+        shift = torch.tensor(self.gt_translation_stats["shift"], device=pred_translations.device,
+                             dtype=pred_translations.dtype)
+        p = pred_translations * scale + shift
+        g = gt_translations.to(pred_translations.dtype) * scale + shift
+        return torch.norm(p - g, dim=-1).mean()
 
     def _stitch_losses(self, preds, ground_truth, gt_num_edges):
         """

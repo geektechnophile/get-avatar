@@ -180,6 +180,33 @@ class RealisticDatasetDetrWrapper(object):
                 split_dict = json.load(f_json)
             self.training, self.validation, self.test = self.dataset.split_from_dict(
                 split_dict)
+        elif self.split_info.get('type') == 'group_disjoint':
+            # Paper Section 3.1 protocol: no garment or pose repeats across
+            # train/test; group_by='topology' holds out whole garment
+            # templates (unseen-topology evaluation, Section 5.6).
+            group_by = self.split_info.get('group_by', 'pose_garment')
+            valid_frac = float(self.split_info.get('valid_per_type', 5)) / 100.0
+            test_frac = float(self.split_info.get('test_per_type', 10)) / 100.0
+            seed = int(self.split_info.get('random_seed') or 0)
+            print('RealisticDatasetDetrWrapper::Group-disjoint split ({}): valid {} / test {}'.format(
+                group_by, valid_frac, test_frac))
+            if group_by == 'topology':
+                group_of = {}
+                for idx in range(len(self.dataset)):
+                    _, spec_fns, _ = self.dataset.get_item_infos(idx)
+                    group_of[idx] = tuple(sorted(template_name_of(s) for s in spec_fns))
+            else:
+                components = {}
+                for idx in range(len(self.dataset)):
+                    pose_fbx, spec_fns, _ = self.dataset.get_item_infos(idx)
+                    components[idx] = {'pose': pose_fbx,
+                                       'garment': tuple(sorted(spec_fns))}
+                group_of = merge_component_keys(components)
+            train_ids, valid_ids, test_ids = group_disjoint_split(
+                group_of, valid_frac=valid_frac, test_frac=test_frac, seed=seed)
+            self.training = Subset(self.dataset, train_ids)
+            self.validation = Subset(self.dataset, valid_ids)
+            self.test = Subset(self.dataset, test_ids) if test_ids else None
         else:
             keys_required = ['test_per_type', 'valid_per_type', 'type', 'split_on']
             if any([key not in self.split_info for key in keys_required]):
@@ -187,9 +214,9 @@ class RealisticDatasetDetrWrapper(object):
             print('RealisticDatasetDetrWrapper::Loading data split from split config: {}: valid per type {} / test per type {}'.format(
                 self.split_info['type'], self.split_info['valid_per_type'], self.split_info['test_per_type']))
             self.training, self.validation, self.test = self.dataset.random_split_by_dataset(
-                self.split_info['valid_per_type'], 
+                self.split_info['valid_per_type'],
                 self.split_info['test_per_type'],
-                self.split_info['type'], 
+                self.split_info['type'],
                 self.split_info['split_on'])
 
         if batch_size is not None:

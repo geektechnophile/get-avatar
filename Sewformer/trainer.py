@@ -334,7 +334,11 @@ class TrainerDetr(Trainer):
             },
         ]
 
-        self.optimizer = torch.optim.AdamW(param_dicts, lr=float(self.setup["lr"] / 8),
+        # Paper Section 5.1: AdamW lr 1e-4 (transformer) / 1e-5 (backbone),
+        # wd 1e-4. The historical '/8' presumed an 8-GPU launch and silently
+        # rescaled any configured lr (shipped config thus ran at 2.5e-5);
+        # the warmup divisor is now applied explicitly in _add_scheduler.
+        self.optimizer = torch.optim.AdamW(param_dicts, lr=float(self.setup["lr"]),
                                     weight_decay=float(self.setup["weight_decay"]))
         print('TrainerDetr::Using AdamW optimizer')
     
@@ -412,14 +416,14 @@ class TrainerDetr(Trainer):
         global best_valid_loss
 
         # self.setup["dry_run"] = True
-        log_step = wb.run.step - 1
+        log_step = (wb.run.step - 1) if wb.run is not None else 0
         return_stitches = self.setup["return_stitches"]
 
         if (self.setup["multiprocess"] and self.device == 0) or not self.setup["multiprocess"]:
             best_valid_loss = self.experiment.last_best_validation_loss()
             best_valid_loss = torch.tensor(best_valid_loss) if best_valid_loss is not None else None
         iter_items = 0
-        for epoch in range(start_epoch, wb.config.trainer["epochs"]):
+        for epoch in range(start_epoch, int(self.setup["epochs"])):
             model.train()
             criterion.train()
             self.datawraper.dataset.set_training(True)

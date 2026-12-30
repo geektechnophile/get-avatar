@@ -84,18 +84,27 @@ class BackboneBase(nn.Module):
 
 class Backbone(BackboneBase):
     """ResNet backbone with frozen BatchNorm"""
-    def __init__(self, name:str, 
+    def __init__(self, name:str,
                  in_channel: int,
-                 train_backbone: bool, 
-                 return_interm_layers: bool, 
-                 dilation: bool):
-        # backbone = getattr(torchvision.models, name)(
-        #     replace_stride_with_dilation=[False, False, dilation],
-        #     pretrained=is_main_process(), norm_layer=FrozenBatchNorm2d)
-        # for dummy running
-        backbone = getattr(torchvision.models, name)(
-            replace_stride_with_dilation=[False, False, dilation],
-            pretrained=False, norm_layer=FrozenBatchNorm2d)
+                 train_backbone: bool,
+                 return_interm_layers: bool,
+                 dilation: bool,
+                 pretrained: bool = False):
+        # Paper Section 5.1: "the backbone is initialized with pre-trained
+        # weights from ImageNet". Training configs set backbone_pretrained:
+        # true; inference with the released checkpoint sets it false (the
+        # checkpoint carries the trained weights and no download is needed).
+        # torchvision >=0.13 renamed `pretrained` to `weights`; accept both.
+        _arch = getattr(torchvision.models, name)
+        try:
+            backbone = _arch(
+                replace_stride_with_dilation=[False, False, dilation],
+                weights='IMAGENET1K_V1' if pretrained else None,
+                norm_layer=FrozenBatchNorm2d)
+        except TypeError:
+            backbone = _arch(
+                replace_stride_with_dilation=[False, False, dilation],
+                pretrained=pretrained, norm_layer=FrozenBatchNorm2d)
         if in_channel != 3:
             layer = backbone.conv1
             new_layer = nn.Conv2d(in_channel, 

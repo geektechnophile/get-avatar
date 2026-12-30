@@ -218,10 +218,11 @@ def tv_make_geo_img_transforms(color=0):
         T.RandomPosterize(bits=2)
     ])
 
-def tv_make_img_transforms():
+def tv_make_img_transforms(size=384):
+    """Center-crop then resize to the training resolution (paper: 384x384)."""
     return T.Compose([
-        T.CenterCrop(400),
-        T.Resize(384),
+        T.CenterCrop(int(size) + 16),
+        T.Resize(int(size)),
         T.ToTensor()
     ])
 

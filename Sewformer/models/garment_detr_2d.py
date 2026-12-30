@@ -5,7 +5,7 @@ import torchvision
 
 import numpy as np
 import random
-from sklearn.metrics import confusion_matrix, classification_report
+from sklearn.metrics import confusion_matrix
 
 from torch.nn import Sequential, Linear, ReLU
 
@@ -93,18 +93,32 @@ class GarmentDETRv6(nn.Module):
         out.update({"smpl_joints": output_joints[-1]})
 
         edge_output = self.panel_decoder(panel_hs)[-1].view(B, self.num_panel_queries, self.num_edges, 4)
-        edge_query = self.edge_query_mlp(torch.cat((panel_joint_hs[-1, :, :self.num_panel_queries, :].unsqueeze(2).expand(-1, -1, self.num_edges, -1), edge_output), dim=-1)).reshape(B, -1, self.hidden_dim).permute(1, 0, 2)
+        panel_token = panel_joint_hs[-1, :, :self.num_panel_queries, :]
+        if self.edge_query_fusion == 'sum':
+            # Paper Section 4.1.2: edge embedding = sum of panel feature and
+            # (projected) coarse edge, then MLP.
+            edge_query_in = panel_token.unsqueeze(2) + self.edge_proj(edge_output)
+        else:
+            edge_query_in = torch.cat((panel_token.unsqueeze(2).expand(-1, -1, self.num_edges, -1), edge_output), dim=-1)
+        edge_query = self.edge_query_mlp(edge_query_in).reshape(B, -1, self.hidden_dim).permute(1, 0, 2)
 
-        tgt = torch.zeros_like(edge_query)
-        memory = panel_memory.view(B, self.hidden_dim, -1).permute(2, 0, 1)         # latten NxCxHxW to HWxNxC
-        edge_hs = self.edge_trans_decoder(tgt, memory, 
-                                          memory_key_padding_mask=mask.flatten(1), 
-                                          query_pos=edge_query).transpose(1, 2)
-        
-        output_edge_embed = self.edge_embed(edge_hs)[-1]
+        if self.edge_decoder_mode == 'one_level':
+            # Ablation Sewformer-dagger: no second-level decoder; the panel
+            # MLP coarse edges are the final edges and (panel, edge) token
+            # sums serve as edge tokens for stitch similarity.
+            output_edge_embed = edge_query.permute(1, 0, 2)
+            output_edges = edge_output.view(B, -1, 4)
+        else:
+            tgt = torch.zeros_like(edge_query)
+            memory = panel_memory.view(B, self.hidden_dim, -1).permute(2, 0, 1)         # latten NxCxHxW to HWxNxC
+            edge_hs = self.edge_trans_decoder(tgt, memory,
+                                              memory_key_padding_mask=mask.flatten(1),
+                                              query_pos=edge_query).transpose(1, 2)
+
+            output_edge_embed = self.edge_embed(edge_hs)[-1]
+            output_edges = self.edge_decoder(output_edge_embed) + edge_output.view(B, -1, 4)
 
         output_edge_cls = self.edge_cls(output_edge_embed)
-        output_edges = self.edge_decoder(output_edge_embed) + edge_output.view(B, -1, 4)
 
 
         out.update({"outlines": output_edges, "edge_cls": output_edge_cls})
@@ -202,8 +216,9 @@ class SetCriterionWithOutMatcher(nn.Module):
         self.composed_loss = ComposedPatternLoss(data_config, self.config['loss'])
 
         self.stitch_cls_loss = nn.BCEWithLogitsLoss()
-        self.stitch_ce_loss = StitchLoss()
-        self.stitch_simi_loss = StitchSimpleLoss()
+        _temperature = float(self.config['loss'].get('stitch_temperature', 0.01))
+        self.stitch_ce_loss = StitchLoss(temperature=_temperature)
+        self.stitch_simi_loss = StitchSimpleLoss(temperature=_temperature)
     
     def forward(self, outputs, ground_truth, names=None, epoch=1000):
 
@@ -253,8 +268,12 @@ class SetCriterionWithOutMatcher(nn.Module):
                 stitch_loss, stitch_acc = None, None 
 
             if "smpl_joints" in ground_truth and "smpl_joints" in outputs:
+                # Paper Eq. (2) weight 1 on L_SMPL (MSE over joint rotations,
+                # Section 4.2.2); legacy path also used weight 1.
+                _smpl_weight = float(_loss_cfg.get("smpl_weight", 1.0)) \
+                    if _loss_cfg.get("paper_weighting", False) else 1.0
                 joints_loss = F.mse_loss(outputs["smpl_joints"], ground_truth["smpl_joints"])
-                loss_dict.update({"smpl_joint_loss": joints_loss})
+                loss_dict.update({"smpl_joint_loss": _smpl_weight * joints_loss})
                 full_loss += loss_dict["smpl_joint_loss"]
         
         return full_loss, loss_dict
@@ -357,7 +376,18 @@ def build(args):
     backbone = build_backbone(args)
     panel_transformer = build_transformer(args)
 
-    model = GarmentDETRv6(backbone, panel_transformer, num_classes, 14, 22, edge_kwargs=args["NN"])
+    # SMPL auxiliary parameterization must match the dataset GT construction
+    # (dataset.smpl_mode): paper axis-angle R^{24x3} vs legacy 6D x22.
+    if args["dataset"].get("smpl_mode", "rot6d22") == "axis_angle24":
+        _num_joints, _joint_dim = 24, 3
+    else:
+        _num_joints, _joint_dim = 22, 6
+    _nn_cfg = args["NN"]
+    model = GarmentDETRv6(backbone, panel_transformer, num_classes, 14, _num_joints,
+                          joint_output_dim=_joint_dim,
+                          edge_query_fusion=_nn_cfg.get("edge_query_fusion", "concat"),
+                          edge_decoder_mode=_nn_cfg.get("edge_decoder_mode", "two_level"),
+                          edge_kwargs=_nn_cfg)
 
     criterion = SetCriterionWithOutMatcher(args["dataset"], args["NN"]["loss"])
     criterion.to(devices)

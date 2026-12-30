@@ -31,6 +31,8 @@ from data.panel_classes import PanelClasses
 
 from data.human_body_prior.body_model import BodyModel
 from data.utils import euler_angle_to_rot_6d
+from data.stitch_decode import (greedy_stitch_decode, active_edges_by_length,
+                                group_panels_by_stitches)
 
 
 class GarmentDetrDataset(Dataset):
@@ -76,7 +78,12 @@ class GarmentDetrDataset(Dataset):
         
         self.color_transform = transforms.tv_make_color_img_transforms()
         self.geo_tranform = transforms.tv_make_geo_img_transforms(color=255)
-        self.img_transform = transforms.tv_make_img_transforms()
+        # Paper trains at 384x384 (Section 5.1). Legacy configs carried a dead
+        # img_size=1024 that was never read; values >512 are treated as that
+        # legacy placeholder and mapped back to the paper resolution.
+        _img_size = int(self.config.get('img_size', 384) or 384)
+        self.img_size = 384 if _img_size > 512 else _img_size
+        self.img_transform = transforms.tv_make_img_transforms(size=self.img_size)
 
         self.transforms = [transforms.SampleToTensor()] + in_transforms
         self.is_train = False
@@ -228,11 +235,21 @@ class GarmentDetrDataset(Dataset):
         if "use_smpl_loss" in self.config and  self.config["use_smpl_loss"]:
             smpl_pos_fn = self.get_smpl_pose_fn(datapoint_name, gt_folder)
             smpl_joint_pose = json.load(open(smpl_pos_fn, "r"))["pose"]
-            smpl_joint_pose = [euler_angle_to_rot_6d(p) for p in smpl_joint_pose[1:23]]
-            smpl_joint_pose = np.array(smpl_joint_pose).squeeze()
+            # Paper (Sections 3.1/4.2.2): L_SMPL over joint rotations
+            # theta in R^{24x3} (axis-angle, all 24 SMPL joints incl. root).
+            # Legacy released-checkpoint mode 'rot6d22': joints [1:23] as
+            # 6D rotations. The model built from the same config selects the
+            # matching head output dimension (models/garment_detr_2d.build).
+            if self.config.get("smpl_mode", "rot6d22") == "axis_angle24":
+                smpl_joint_pose = np.array(smpl_joint_pose[:24], dtype=np.float32).reshape(24, 3)
+            else:
+                smpl_joint_pose = [euler_angle_to_rot_6d(p) for p in smpl_joint_pose[1:23]]
+                smpl_joint_pose = np.array(smpl_joint_pose).squeeze()
             ground_truth.update({"smpl_joints": smpl_joint_pose})
-        
+
         if self.is_train and self.config["augment"]:
+            if self.config.get("augment_color", False):
+                img = self.color_transform(img)
             img_tensor = self.img_transform(self.geo_tranform(img))
         else:
             img_tensor = self.img_transform(img)
@@ -607,34 +624,44 @@ class GarmentDetrDataset(Dataset):
         return mask
     
     @staticmethod
-    def prediction_to_stitches(free_mask_logits, similarity_matrix, return_stitches=False):
-        free_mask = (torch.sigmoid(free_mask_logits.squeeze(-1)) > 0.5).flatten()
-        if not return_stitches:
-            simi_matrix = similarity_matrix + similarity_matrix.transpose(0, 1)
-            simi_matrix = torch.masked_fill(simi_matrix, (~free_mask).unsqueeze(0), -float("inf"))
-            simi_matrix = torch.masked_fill(simi_matrix, (~free_mask).unsqueeze(-1), 0)
-            num_stitches = free_mask.nonzero().shape[0] // 2
+    def prediction_to_stitches(free_mask_logits, similarity_matrix, return_stitches=False,
+                               active_mask=None):
+        """Greedy stitch decode -- delegates to data.stitch_decode (single
+        implementation shared with criterion evaluation).
+
+        Args:
+            free_mask_logits: edge-classification logits ``(N, 1)`` (legacy
+                candidate restriction: sigmoid > 0.5).
+            similarity_matrix: ``(N, N)`` edge similarity.
+            return_stitches: legacy flag. When False, symmetrize the matrix
+                and restrict candidates to prob-active edges
+                (``num_stitches = active // 2``). When True, use the matrix
+                as-is with ``N // 2`` pairs (similarity already computed over
+                the top-k candidate edges by the model forward).
+            active_mask: optional explicit boolean ``(N,)`` candidate mask
+                (e.g. paper length-validity in cm space). When provided it
+                replaces the probability mask in both branches.
+        """
+        sim = similarity_matrix.detach().cpu().numpy() if torch.is_tensor(similarity_matrix) \
+            else np.asarray(similarity_matrix)
+        if active_mask is not None:
+            mask = np.asarray(active_mask).reshape(-1).astype(bool)
+            num_stitches = int(mask.sum()) // 2
+        elif not return_stitches:
+            logits = free_mask_logits.detach().cpu().numpy() if torch.is_tensor(free_mask_logits) \
+                else np.asarray(free_mask_logits)
+            mask = (1.0 / (1.0 + np.exp(-logits.squeeze(-1).reshape(-1)))) > 0.5
+            num_stitches = int(mask.sum()) // 2
         else:
-            simi_matrix = similarity_matrix
-            num_stitches = simi_matrix.shape[0] // 2
-        simi_matrix = torch.triu(simi_matrix, diagonal=1)
-        stitches = []
-        
-        for i in range(num_stitches):
-            index = (simi_matrix == torch.max(simi_matrix)).nonzero()
-            stitches.append((index[0, 0].cpu().item(), index[0, 1].cpu().item()))
-            simi_matrix[index[0, 0], :] = -float("inf")
-            simi_matrix[index[0, 1], :] = -float("inf")
-            simi_matrix[:, index[0, 0]] = -float("inf")
-            simi_matrix[:, index[0, 1]] = -float("inf")
-        
-        if len(stitches) == 0:
-            stitches = None
-        else:
-            stitches = np.array(stitches)
-            if stitches.shape[0] != 2:
-                stitches = np.transpose(stitches, (1, 0))
-        return stitches
+            mask = None
+            num_stitches = sim.shape[0] // 2
+        stitches = greedy_stitch_decode(sim, active_mask=mask,
+                                        num_stitches=num_stitches,
+                                        symmetrize=not return_stitches)
+        if stitches.shape[0] == 0:
+            return None
+        # Historical shape convention: (2, K) array.
+        return np.transpose(stitches, (1, 0))
 
 
     def save_gt_batch_imgs(self, gt_batch, datanames, data_folders, save_to):
@@ -803,13 +830,41 @@ class GarmentDetrDataset(Dataset):
         except (RuntimeError, InvalidPatternDefError) as e:
             print('GarmentDetrDataset::Warning::{}: {}'.format(dataname, e))
             pass
-        
+
+        # Paper (Section 4.3): garments of the outfit are separated by
+        # stitch connectivity. Record slot-index groups + semantic class
+        # names in the serialized specification properties.
+        try:
+            num_slots = int(self.config.get("max_pattern_len", prediction['outlines'].shape[0]))
+            edges_per_panel = int(self.config.get("max_panel_len", prediction['outlines'].shape[1]))
+            outlines_cm = prediction['outlines'].reshape(num_slots, edges_per_panel, 4)
+            active_panels = active_edges_by_length(outlines_cm).any(axis=-1)
+            stitch_pairs = None
+            if stitches is not None:
+                stitch_pairs = np.asarray(stitches, dtype=np.int64)
+                if stitch_pairs.ndim == 2 and stitch_pairs.shape[0] == 2 and stitch_pairs.shape[1] != 2:
+                    stitch_pairs = np.transpose(stitch_pairs, (1, 0))
+                elif stitch_pairs.ndim == 2 and stitch_pairs.shape[1] == 2:
+                    pass
+                else:
+                    stitch_pairs = stitch_pairs.reshape(-1, 2)
+            groups = group_panels_by_stitches(num_slots, stitch_pairs,
+                                              edges_per_panel=edges_per_panel,
+                                              active_panels=active_panels)
+            if not hasattr(pattern, 'spec') or pattern.spec is None:
+                pattern.spec = {'properties': {}}
+            pattern.spec.setdefault('properties', {})['garment_groups'] = groups
+            if self.panel_classifier is not None:
+                pattern.spec['properties']['garment_group_names'] = [
+                    [self.panel_classifier.class_name(idx) for idx in g] for g in groups]
+        except Exception as e:
+            print('GarmentDetrDataset::Warning::{}: garment grouping skipped: {}'.format(dataname, e))
+
         return pattern
     
 
 if __name__ == '__main__':
     from data.wrapper import RealisticDatasetDetrWrapper
-    import pdb; pdb.set_trace()
     system = Properties('./system.json')
     start_config = {"panel_classification": "./data_configs/panel_classes_condenced.json",
                     "max_pattern_len": 23, "max_panel_len": 14, "max_num_stitches": 28,

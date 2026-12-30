@@ -52,7 +52,15 @@ class ExperimentWrappper(object):
         """Start wandb logging. 
             If run_id is known, run is automatically resumed.
             """
-        if self.no_sync:
+        _wandb_mode = self.in_config.get('experiment', {}).get('wandb_mode')
+        if _wandb_mode == 'disabled':
+            # Fully local training without wandb (wb.run stays inert).
+            os.environ['WANDB_MODE'] = 'disabled'
+            print('Experiment:Warning: wandb disabled by config experiment.wandb_mode')
+        elif _wandb_mode == 'offline':
+            os.environ['WANDB_MODE'] = 'offline'
+            print('Experiment:Warning: wandb offline mode')
+        elif self.no_sync:
             os.environ['WANDB_MODE'] = 'dryrun'
             print('Experiment:Warning: run is not synced with wandb cloud')
 
