@@ -144,6 +144,37 @@ def synthetic_check(model, criterion, device, cfg):
     return all_ok
 
 
+def _suggest_dataset_roots(limit=8):
+    """Scan likely locations for a GarmentDetrDataset-compatible root:
+    a directory whose immediate subfolders contain renders/, or
+    static/spec_config.json, or spec_config.json directly."""
+    roots = []
+    for cand in (os.path.dirname(_REPO_ROOT), _REPO_ROOT, os.path.expanduser("~/ai-space"),
+                 os.path.dirname(SEW_ROOT), os.getcwd()):
+        if cand and os.path.isdir(cand) and cand not in roots:
+            roots.append(cand)
+    hits = []
+    for root in roots:
+        try:
+            entries = sorted(os.listdir(root))[:300]
+        except OSError:
+            continue
+        for name in entries:
+            sub = os.path.join(root, name)
+            if not os.path.isdir(sub):
+                continue
+            for marker in (os.path.join(sub, "renders"),
+                           os.path.join(sub, "static", "spec_config.json"),
+                           os.path.join(sub, "spec_config.json")):
+                if os.path.exists(marker):
+                    hits.append((root, name, marker))
+                    break
+        # the root itself may be a single-garment GT folder
+        if os.path.exists(os.path.join(root, "spec_config.json")):
+            hits.append((os.path.dirname(root), os.path.basename(root), os.path.join(root, "spec_config.json")))
+    return hits[:limit]
+
+
 def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
     print("== [2/2] {}-step overfit on one real batch of {} ==".format(steps, batch_n))
     import data as data_pkg
@@ -155,6 +186,16 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
     if "path to" in datasets_path or not os.path.isdir(datasets_path):
         print("OVERFIT: FAIL-setup -- datasets_path {!r} is not a real directory; "
               "edit Sewformer/system.json or pass --datasets-path/--sim-root".format(datasets_path))
+        print("  scanned for SewFactory-style roots (subfolder with renders/ or spec_config.json):")
+        _hits = _suggest_dataset_roots()
+        if _hits:
+            for _root, _name, _marker in _hits:
+                print("    candidate root: {} (via {}/{})".format(_root, _name, os.path.basename(_marker)))
+            print("  -> try: --datasets-path <candidate root> --sim-root <sim2real root with <folder>/<img>.png>")
+        else:
+            print("    none found under {} -- dataset not downloaded/generated yet; "
+                  "see ../tools/resolve_datasets.py plan for dataset sources".format(
+                      ", ".join(sorted({os.path.dirname(_REPO_ROOT), _REPO_ROOT, os.path.expanduser("~/ai-space")}))))
         return False
 
     ds_cfg = dict(cfg["dataset"])
