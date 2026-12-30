@@ -1,0 +1,179 @@
+diff --git a/Sewformer/configs/test.yaml b/Sewformer/configs/test.yaml
+index df5eeeb..ac5ba35 100644
+--- a/Sewformer/configs/test.yaml
++++ b/Sewformer/configs/test.yaml
+@@ -30,7 +30,8 @@ dataset:
+   use_sim: true
+   use_smpl_loss: true
+ 
+-  img_size: 1024
++  img_size: 384  # v2 patch: upstream said 1024, but no .py file reads img_size;
++                 # training (data/transforms.py) and inference both resize to 384.
+   
+   panel_classification: ./assets/data_configs/panel_classes_condenced.json 
+   filter_by_params: ./assets/data_configs/param_filter.json
+@@ -62,6 +63,7 @@ NN:
+   masks: 
+   max_num_edges: 56
+   backbone: resnet50
++  backbone_pretrained: true  # v2 patch: paper uses ImageNet init (see backbone.py patch note)
+   in_channel: 3
+   dilation: True
+   position_embedding: sine
+diff --git a/Sewformer/configs/train.yaml b/Sewformer/configs/train.yaml
+index d21645f..a001009 100644
+--- a/Sewformer/configs/train.yaml
++++ b/Sewformer/configs/train.yaml
+@@ -25,7 +25,8 @@ dataset:
+   translation_size: 3
+   use_sim: true
+   use_smpl_loss: true
+-  img_size: 1024
++  img_size: 384  # v2 patch: upstream said 1024, but no .py file reads img_size;
++                 # training (data/transforms.py) and inference both resize to 384.
+   augment: true
+ 
+   panel_classification: ./assets/data_configs/panel_classes_condenced.json 
+@@ -62,6 +63,7 @@ NN:
+   masks: 
+   max_num_edges: 56
+   backbone: resnet50
++  backbone_pretrained: true  # v2 patch: paper uses ImageNet init (see backbone.py patch note)
+   in_channel: 3
+   dilation: True
+   position_embedding: sine
+diff --git a/Sewformer/data/dataset.py b/Sewformer/data/dataset.py
+index e423222..baf6338 100644
+--- a/Sewformer/data/dataset.py
++++ b/Sewformer/data/dataset.py
+@@ -809,7 +809,7 @@ class GarmentDetrDataset(Dataset):
+ 
+ if __name__ == '__main__':
+     from data.wrapper import RealisticDatasetDetrWrapper
+-    import pdb; pdb.set_trace()
++    # NOTE(v2 patch): removed unconditional pdb breakpoint that shipped upstream.
+     system = Properties('./system.json')
+     start_config = {"panel_classification": "./data_configs/panel_classes_condenced.json",
+                     "max_pattern_len": 23, "max_panel_len": 14, "max_num_stitches": 28,
+diff --git a/Sewformer/inference.py b/Sewformer/inference.py
+index 600b5cf..f42cebd 100644
+--- a/Sewformer/inference.py
++++ b/Sewformer/inference.py
+@@ -37,6 +37,7 @@ def get_values_from_args():
+     parser.add_argument('--data-root', '-d', type=str, default='', help='Path to real images to be tested')
+     parser.add_argument('--test-type', '-t', type=str, default='real', help='choice of evaluation type (sewfactory, deepfashion, real)')
+     parser.add_argument('--save-root',  '-o', type=str, default='', help="output path for the predicted sewing pattern")
++    parser.add_argument('--unseen', action='store_true', default=False, help='evaluate on the unseen split (sewfactory test type only)')  # v2 patch: was referenced but never parsed
+ 
+ 
+     args = parser.parse_args()
+diff --git a/Sewformer/metrics/composed_loss.py b/Sewformer/metrics/composed_loss.py
+index 1e31765..cedf1eb 100644
+--- a/Sewformer/metrics/composed_loss.py
++++ b/Sewformer/metrics/composed_loss.py
+@@ -8,7 +8,10 @@ from entmax import SparsemaxLoss  # https://github.com/deep-spin/entmax
+ # My modules
+ from metrics.losses import *
+ from metrics.metrics import *
+-from sklearn.metrics import confusion_matrix
++try:  # v2 patch: scikit-learn is only needed for quality-metric reporting
++    from sklearn.metrics import confusion_matrix
++except ImportError:  # pragma: no cover
++    confusion_matrix = None
+ 
+ 
+ class ComposedLoss():
+diff --git a/Sewformer/models/backbone.py b/Sewformer/models/backbone.py
+index 0736e22..a10b928 100644
+--- a/Sewformer/models/backbone.py
++++ b/Sewformer/models/backbone.py
+@@ -84,18 +84,26 @@ class BackboneBase(nn.Module):
+ 
+ class Backbone(BackboneBase):
+     """ResNet backbone with frozen BatchNorm"""
+-    def __init__(self, name:str, 
++    def __init__(self, name:str,
+                  in_channel: int,
+-                 train_backbone: bool, 
+-                 return_interm_layers: bool, 
+-                 dilation: bool):
+-        # backbone = getattr(torchvision.models, name)(
+-        #     replace_stride_with_dilation=[False, False, dilation],
+-        #     pretrained=is_main_process(), norm_layer=FrozenBatchNorm2d)
+-        # for dummy running
+-        backbone = getattr(torchvision.models, name)(
+-            replace_stride_with_dilation=[False, False, dilation],
+-            pretrained=False, norm_layer=FrozenBatchNorm2d)
++                 train_backbone: bool,
++                 return_interm_layers: bool,
++                 dilation: bool,
++                 pretrained: bool = False):
++        # v2 patch: upstream shipped with pretrained=False ("for dummy
++        # running"), contradicting the paper (Sec. 5.1: ImageNet-init
++        # backbone). Pretraining is now configurable via
++        # NN.backbone_pretrained in the YAML config (default False =
++        # upstream behaviour).
++        _weights = "IMAGENET1K_V1" if pretrained else None
++        try:
++            backbone = getattr(torchvision.models, name)(
++                replace_stride_with_dilation=[False, False, dilation],
++                weights=_weights, norm_layer=FrozenBatchNorm2d)
++        except TypeError:  # older torchvision without the weights= API
++            backbone = getattr(torchvision.models, name)(
++                replace_stride_with_dilation=[False, False, dilation],
++                pretrained=pretrained, norm_layer=FrozenBatchNorm2d)
+         if in_channel != 3:
+             layer = backbone.conv1
+             new_layer = nn.Conv2d(in_channel, 
+@@ -142,11 +150,12 @@ def build_backbone(args):
+     position_embedding = build_position_encoding(args["NN"])
+     train_backbone = float(args["trainer"]["lr_backbone"]) > 0
+     return_interm_layers = args["NN"]["masks"] 
+-    backbone = Backbone(args["NN"]["backbone"], 
++    backbone = Backbone(args["NN"]["backbone"],
+                         args["NN"]["in_channel"],
+-                        train_backbone, 
+-                        return_interm_layers, 
+-                        args["NN"]["dilation"])
++                        train_backbone,
++                        return_interm_layers,
++                        args["NN"]["dilation"],
++                        pretrained=bool(args["NN"].get("backbone_pretrained", False)))  # v2 patch
+     model = Joiner(backbone, position_embedding)
+     model.num_channels = backbone.num_channels
+     return model
+diff --git a/Sewformer/models/garment_detr_2d.py b/Sewformer/models/garment_detr_2d.py
+index 597e6ea..b2ef790 100644
+--- a/Sewformer/models/garment_detr_2d.py
++++ b/Sewformer/models/garment_detr_2d.py
+@@ -5,7 +5,11 @@ import torchvision
+ 
+ import numpy as np
+ import random
+-from sklearn.metrics import confusion_matrix, classification_report
++try:  # v2 patch: scikit-learn is only needed for quality-metric reporting
++    from sklearn.metrics import confusion_matrix, classification_report
++except ImportError:  # pragma: no cover
++    confusion_matrix = None
++    classification_report = None
+ 
+ from torch.nn import Sequential, Linear, ReLU
+ 
+diff --git a/Sewformer/train.py b/Sewformer/train.py
+index 2541422..cc181c9 100644
+--- a/Sewformer/train.py
++++ b/Sewformer/train.py
+@@ -1,4 +1,3 @@
+-from distutils import dir_util
+ from pathlib import Path
+ import argparse
+ import numpy as np
+@@ -47,7 +46,7 @@ def get_values_from_args():
+ if __name__ == '__main__':
+     from pprint import pprint 
+     np.set_printoptions(precision=4, suppress=True)
+-    import pdb; pdb.set_trace()
++    # NOTE(v2 patch): removed unconditional pdb breakpoint that shipped upstream.
+     config, args = get_values_from_args()
+     system_info = customconfig.Properties('./system.json')
+ 

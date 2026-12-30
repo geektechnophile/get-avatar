@@ -1,0 +1,25 @@
+# SewFormer v2 Python dependencies.
+#
+# Install torch/torchvision FIRST from the index matching your CUDA
+# version (see README.md), then:  pip install -r requirements.txt
+# The upstream environment.yaml (unpinned conda) is not used by v2.
+
+# --- v2 post-processing package (CPU-only paths need only numpy) ---
+numpy>=1.24
+scipy>=1.10            # optional at runtime (hungarian matcher);
+                       # upstream pattern code imports scipy directly
+
+# --- model inference / fine-tuning ---
+torch>=2.0
+torchvision>=0.15
+Pillow>=9.0
+PyYAML>=6.0
+scikit-learn>=1.2      # upstream quality-metric reporting only
+matplotlib>=3.7        # upstream pattern visualisation
+huggingface_hub>=0.19  # scripts/download_baseline.sh helper (optional)
+
+# --- upstream training only (not needed for inference/post-processing) ---
+# wandb>=0.15            # upstream trainer/experiment hard-depend on wandb;
+                         # run with WANDB_MODE=offline to stay local
+# entmax                 # upstream metrics/composed_loss.py imports entmax
+# sparsemax              # (listed in upstream requirements.txt)
