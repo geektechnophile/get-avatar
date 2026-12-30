@@ -1,2 +1,0 @@
-declare module '@met4citizen/talkinghead/modules/lipsync-en.mjs' { export class LipsyncEn { preProcessText(s: string): string; wordsToVisemes(w: string): { visemes: string[]; times: number[]; durations: number[] } } }
-declare module '@met4citizen/headaudio/dist/headaudio.min.mjs' { export class HeadAudio extends AudioWorkletNode { constructor(ctx: AudioContext, o?: Record<string, unknown>); loadModel(url: string): Promise<void>; update(dt: number): void; onvalue: ((key: string, value: number) => void) | null; onstarted: (() => void) | null; onended: (() => void) | null } }

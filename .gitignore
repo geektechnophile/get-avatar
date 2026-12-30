@@ -1,3 +1,2 @@
-sewformer_repo/
-__pycache__/
-*.pyc
+*.pth
+__pycache__
