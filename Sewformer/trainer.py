@@ -115,7 +115,7 @@ class Trainer():
                 loss, loss_dict, loss_structure_update = model.module.loss(model(features, log_step=log_step, epoch=epoch), gt, epoch=epoch)
                 loss.backward()
                 self.optimizer.step()
-                self.optimizer.zero_grad()
+                self.optimizer.zero_grad(set_to_none=True)
                 if self.scheduler is not None:
                     self.scheduler.step()
                 if hasattr(model.module, 'step'):  # custom model hyperparams scheduling
@@ -450,10 +450,12 @@ class TrainerDetr(Trainer):
         _amp_dtype_name = str(self.setup.get("amp_dtype", "float16")).lower()
         _amp_dtype = torch.bfloat16 if _amp_dtype_name in ("bfloat16", "bf16") else torch.float16
         _accum = max(1, int(self.setup.get("grad_accum_steps", 1)))
+        # GradScaler only for fp16 (bf16 range == fp32, scaling is a no-op risk)
+        _scaler_enabled = (_amp_enabled and _amp_dtype == torch.float16)
         try:
-            _scaler = torch.amp.GradScaler(device_type='cuda', enabled=_amp_enabled)
+            _scaler = torch.amp.GradScaler(device_type='cuda', enabled=_scaler_enabled)
         except (AttributeError, TypeError):
-            _scaler = torch.GradScaler(enabled=_amp_enabled)
+            _scaler = torch.GradScaler(enabled=_scaler_enabled)
         _device_type = 'cuda' if torch.cuda.is_available() else 'cpu'
         print('TrainerDetr::AMP enabled={} dtype={} grad_accum_steps={} '
               'micro_batch={} effective_batch_per_process={}'.format(
@@ -468,7 +470,7 @@ class TrainerDetr(Trainer):
             model.train()
             criterion.train()
             self.datawraper.dataset.set_training(True)
-            self.optimizer.zero_grad()
+            self.optimizer.zero_grad(set_to_none=True)
             _pending = False
             _micro = 0
             for i, batch in enumerate(train_loader):
@@ -494,7 +496,7 @@ class TrainerDetr(Trainer):
                         torch.nn.utils.clip_grad_norm_(model.parameters(), _clip)
                     _scaler.step(self.optimizer)
                     _scaler.update()
-                    self.optimizer.zero_grad()
+                    self.optimizer.zero_grad(set_to_none=True)
                     _pending = False
                     if self.scheduler is not None:
                         self.scheduler.step()
@@ -520,7 +522,7 @@ class TrainerDetr(Trainer):
                     torch.nn.utils.clip_grad_norm_(model.parameters(), _clip)
                 _scaler.step(self.optimizer)
                 _scaler.update()
-                self.optimizer.zero_grad()
+                self.optimizer.zero_grad(set_to_none=True)
                 _pending = False
                 if self.scheduler is not None:
                     self.scheduler.step()

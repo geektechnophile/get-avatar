@@ -80,6 +80,26 @@ def main():
     check('color aug gated by augment_color flag',
           'self.config.get("augment_color", False)' in dataset)
 
+    # 8) 1-GPU patch set: sqrt LR scaling, fp32 ComposedPatternLoss,
+    #    triu offset 1 + eps-safe norms, fp16-only GradScaler, set_to_none,
+    #    panel-class derivation (no 23/24 truncation), GPU smoke tool
+    cfg1 = read('Sewformer/configs/train_1gpu_8gb.yaml')
+    smoke = read('Sewformer/tools/gpu_smoke.py')
+    check('1gpu sqrt-scaled lr 3.5e-5 / backbone 3.5e-6',
+          'lr: 3.5e-05' in cfg1 and 'lr_backbone: 3.5e-06' in cfg1)
+    check('ComposedPatternLoss runs fp32 (autocast disabled)',
+          'torch.autocast(device_type=_dev_type, enabled=False)' in composed)
+    check('triu offset 1 (i<j enumeration)', 'triu_indices(_POINTS_FROM_PAIRS[n_pairs], 1)' in composed)
+    check('pair-count map P*(P-1)/2', '(pt * (pt - 1)) // 2' in composed)
+    check('eps-safe norms sqrt(sum(sq)+1e-12)', composed.count('+ 1e-12') >= 2)
+    check('GradScaler fp16-only', '_scaler_enabled = (_amp_enabled and _amp_dtype == torch.float16)' in trainer)
+    check('zero_grad(set_to_none=True) everywhere',
+          'zero_grad(set_to_none=True)' in trainer and 'zero_grad()' not in trainer)
+    check('build() derives panel classes (no truncation)',
+          'overriding stale max_pattern_len' in detr)
+    check('gpu_smoke logs peak VRAM + all loss components',
+          'max_memory_allocated' in smoke and 'L_shape' in smoke and 'L_SMPL' in smoke)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

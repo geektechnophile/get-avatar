@@ -7,7 +7,7 @@ experiment:
 dataset:
   class: GarmentDetrDataset
   wrapper: RealisticDatasetDetrWrapper
-  max_pattern_len: 23
+  max_pattern_len: 23   # condensed 23-class file below; dataset+build() derive from panel_classification (full24 file -> 24, no truncation)
   max_panel_len: 14
   max_num_stitches: 28
   max_stitch_edges: 56
@@ -128,7 +128,8 @@ trainer:
   random_seed: 1
   # Single-GPU scaling of the paper recipe (B=512 @ lr 1e-4):
   # micro-batch 4 x grad_accum 16 = effective batch 64;
-  # linear LR scaling: lr = 1e-4 * 64/512 = 1.25e-5 (backbone 1e-5 * 64/512 = 1.25e-6).
+  # sqrt LR scaling for AdamW: lr = 1e-4 * sqrt(64/512) = 3.54e-5
+  # (backbone 1e-5 * sqrt(64/512) = 3.54e-6); rounded to 3.5e-5 / 3.5e-6.
   batch_size: 4
   grad_accum_steps: 16        # effective batch = 4 * 16 = 64 (single GPU)
   amp: true
@@ -137,8 +138,8 @@ trainer:
   - 0
   without_matcher: true
   epochs: 6
-  lr: 1.25e-05              # 1e-4 * (64/512) linear scaling from paper B=512
-  lr_backbone: 1.25e-06       # 1e-5 * (64/512)
+  lr: 3.5e-05              # 1e-4 * sqrt(64/512) sqrt-scaling from paper B=512
+  lr_backbone: 3.5e-06       # 1e-5 * sqrt(64/512)
   optimizer: AdamW
   weight_decay: 1e-4
   lr_scheduling: warm_cosine

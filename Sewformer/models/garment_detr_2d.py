@@ -3,6 +3,9 @@ import torch.nn.functional as F
 from torch import nn
 import torchvision
 
+import json
+import os
+
 import numpy as np
 import random
 from sklearn.metrics import confusion_matrix
@@ -400,6 +403,30 @@ class SetCriterionWithOutMatcher(nn.Module):
 
 def build(args):
     num_classes = args["dataset"]["max_pattern_len"]
+    # Semantic panel-class count is authoritative: GarmentDetrDataset sets
+    # its own config copy to len(panel_classifier), but this build() reads
+    # the pre-dataset config dict -- a stale max_pattern_len=23 alongside
+    # panel_classes_full24.json (24 classes) would silently truncate class
+    # 23 (last class in file order). Derive num_classes from classifier file
+    # that dataset.panel_classification points at (condensed=23, full24=24)
+    # and write it back so model + criterion + dataset padding agree.
+    _pc = args["dataset"].get("panel_classification")
+    if _pc:
+        _sew_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for _cand in (_pc, os.path.join(_sew_root, _pc),
+                      os.path.join(_sew_root, "assets", "data_configs", os.path.basename(_pc))):
+            if os.path.exists(_cand):
+                with open(_cand) as _f:
+                    _derived = len(json.load(_f))
+                if _derived != num_classes:
+                    print("build_model::panel classes={} ({}), overriding stale max_pattern_len={} -> {} (no truncation)".format(
+                        _derived, _cand, num_classes, _derived))
+                    args["dataset"]["max_pattern_len"] = _derived
+                    num_classes = _derived
+                else:
+                    print("build_model::panel classes={} matches max_pattern_len={} ({})".format(
+                        _derived, num_classes, _cand))
+                break
     devices = torch.device(args["trainer"]["devices"][0] if isinstance(args["trainer"]["devices"], list) else args["trainer"]["devices"])
     backbone = build_backbone(args)
     panel_transformer = build_transformer(args)

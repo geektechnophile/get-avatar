@@ -11,8 +11,10 @@ from metrics.metrics import *
 from sklearn.metrics import confusion_matrix
 
 # Padded support-vector pair count -> number of support points:
-# pairs are enumerated triangularly (i <= j), count = P*(P+1)/2.
-_POINTS_FROM_PAIRS = {(pt * (pt + 1)) // 2: pt for pt in range(1, 64)}
+# pairs are enumerated strictly triangularly (i < j, offset 1) in BOTH
+# pred_to_aug_outlines (npstarts/npends) and GT edge_augments_batch
+# (start_idx/end_idx): count = P*(P-1)/2.
+_POINTS_FROM_PAIRS = {(pt * (pt - 1)) // 2: pt for pt in range(1, 64)}
 
 
 class ComposedLoss():
@@ -232,6 +234,29 @@ class ComposedPatternLoss():
             )
 
     def __call__(self, preds, ground_truth, names=None, epoch=1000):
+        """FP32 entry point: composed losses (paper Eq. (4)-(5) distances,
+        loop sum, S^3 chordal term) are evaluated in fp32 with autocast
+        disabled, even when the trainer runs the model under AMP --
+        fp16 rounding of distances/norms near zero would otherwise
+        corrupt small-cm errors. Inputs cast to float32 here.
+        """
+        def _to_fp32(d):
+            # In-place (not a copy): _composed_call historically mutates the
+            # caller's GT dict (.to(device)), and SetCriterion's stitch/SMPL
+            # losses afterwards rely on GT tensors already being on-device.
+            for k, v in d.items():
+                if torch.is_tensor(v) and v.is_floating_point():
+                    d[k] = v.float()
+            return d
+        preds = _to_fp32(preds)
+        ground_truth = _to_fp32(ground_truth) if isinstance(ground_truth, dict) else ground_truth
+        _dev_type = preds['outlines'].device.type
+        if _dev_type in ('cuda', 'cpu'):
+            with torch.autocast(device_type=_dev_type, enabled=False):
+                return self._composed_call(preds, ground_truth, names, epoch)
+        return self._composed_call(preds, ground_truth, names, epoch)
+
+    def _composed_call(self, preds, ground_truth, names=None, epoch=1000):
         """Evalute loss when predicting patterns.
             * Predictions are expected to follow the default GT structure, 
                 but don't have to have all components -- as long as provided prediction is sufficient for
@@ -442,17 +467,17 @@ class ComposedPatternLoss():
                              dtype=aug_pred.dtype)[:2]
         pred_cm = aug_pred[..., :2] * scale + shift
         gt_cm = gt_aug_outlines[..., :2].to(aug_pred.dtype) * scale + shift
-        dists = torch.norm(pred_cm - gt_cm, dim=-1)  # (b, panel, pairs)
+        dists = torch.sqrt(((pred_cm - gt_cm) ** 2).sum(dim=-1) + 1e-12)  # eps-safe norm (b, panel, pairs)
         b, n_panel = dists.shape[0], dists.shape[1]
         # Variable-edge-count normalization (paper Eq. (4)-(5) are per-panel):
         # a panel with N_i edges has 2*N_i+1 support points (endpoints +
         # Bezier midpoints + closing point); its all-pairs support vectors
-        # are the triangular pairs (r, c) with r <= c < 2*N_i+1 in the
+        # are the triangular pairs (r, c) with r < c < 2*N_i+1 in the
         # padded enumeration. Average within each panel first (denominator
         # = that panel's valid pair count), then average over active panels
         # -- panels with more edges do not dominate the loss.
         n_pairs = dists.shape[-1]
-        _rows, _cols = np.triu_indices(_POINTS_FROM_PAIRS[n_pairs], 0) \
+        _rows, _cols = np.triu_indices(_POINTS_FROM_PAIRS[n_pairs], 1) \
             if n_pairs in _POINTS_FROM_PAIRS else (None, None)
         if _rows is None:
             # Fallback: global mean over active panels (padded-size mismatch).
@@ -497,7 +522,7 @@ class ComposedPatternLoss():
                              dtype=pred_translations.dtype)
         p = pred_translations * scale + shift
         g = gt_translations.to(pred_translations.dtype) * scale + shift
-        return torch.norm(p - g, dim=-1).mean()
+        return torch.sqrt(((p - g) ** 2).sum(dim=-1) + 1e-12).mean()  # eps-safe norm
 
     def _stitch_losses(self, preds, ground_truth, gt_num_edges):
         """
