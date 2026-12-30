@@ -126,13 +126,19 @@ NN:
 trainer:
   dry_run: false
   random_seed: 1
-  batch_size: 8
+  # Single-GPU scaling of the paper recipe (B=512 @ lr 1e-4):
+  # micro-batch 4 x grad_accum 16 = effective batch 64;
+  # linear LR scaling: lr = 1e-4 * 64/512 = 1.25e-5 (backbone 1e-5 * 64/512 = 1.25e-6).
+  batch_size: 4
+  grad_accum_steps: 16        # effective batch = 4 * 16 = 64 (single GPU)
+  amp: true
+  amp_dtype: float16
   devices:
   - 0
   without_matcher: true
   epochs: 6
-  lr: 5.0e-05
-  lr_backbone: 1e-5
+  lr: 1.25e-05              # 1e-4 * (64/512) linear scaling from paper B=512
+  lr_backbone: 1.25e-06       # 1e-5 * (64/512)
   optimizer: AdamW
   weight_decay: 1e-4
   lr_scheduling: warm_cosine

@@ -1,0 +1,88 @@
+"""Static verification for the pre-training audit patches (7 items).
+
+Asserts source-level properties that cannot be executed without torch/GPU:
+LR-group independence, eps-clamped S^3 projection + antipodal handling,
+Bezier B(0.5) midpoints in pred AND GT, per-panel N_i normalization,
+fp32 casts before stitch temperature/log_softmax, diffusers pretrained
+loading in SDEdit, AMP/accumulation config + clip-after-unscale ordering,
+and color-aug gating. Run: python tests/verify_audit_patches.py
+"""
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read(rel):
+    with open(os.path.join(ROOT, rel)) as f:
+        return f.read()
+
+
+CHECKS = []
+
+
+def check(name, cond):
+    assert cond, f'FAILED: {name}'
+    CHECKS.append(name)
+    print(f'  ok {name}')
+
+
+def main():
+    trainer = read('Sewformer/trainer.py')
+    composed = read('Sewformer/metrics/composed_loss.py')
+    converter = read('Sewformer/data/pattern_converter.py')
+    detr = read('Sewformer/models/garment_detr_2d.py')
+    diffusion = read('SewFactory/texture_synthesis/diffusion_refine.py')
+    dataset = read('Sewformer/data/dataset.py')
+
+    # 1) LR groups: no /8 rescale; backbone group independent; groups printed
+    check('no hidden lr/8 rescale', 'self.setup["lr"] / 8' not in trainer
+          and "self.setup['lr'] / 8" not in trainer)
+    check('backbone group lr = lr_backbone (independent of setup lr)',
+          '"lr": float(self.setup["lr_backbone"])' in trainer)
+    check('param groups printed at optimizer creation',
+          "param_group[{}]" in trainer)
+
+    # 2) rotation eps + antipodal; SMPL loss present
+    check('quaternion norm eps-clamped', 'clamp(min=1e-8)' in composed)
+    check('antipodal 1-|dot| form', '(1.0 - dot).mean()' in composed
+          and '.abs().clamp(max=1.0)' in composed)
+    check('L_SMPL mse present', 'F.mse_loss(outputs["smpl_joints"]' in detr)
+
+    # 3) Bezier B(0.5) in pred and GT; no t=0.7 centers left; per-panel norm
+    check('pred centers use B(0.5)', '2 * 0.5 * (1 - 0.5) * control_point' in composed)
+    check('GT centers use B(0.5)', '2 * 0.5 * (1 - 0.5) * control_point' in converter)
+    check('no t=0.7 centers remain', '(1 - 0.7)' not in composed and '(1 - 0.7)' not in converter)
+    check('per-panel N_i normalization',
+          'valid_points = (2 * gt_num_edges' in composed
+          and 'panel_mean[active].mean()' in composed)
+
+    # 4) fp32 before temperature scaling / log_softmax
+    seg = detr[detr.index('class StitchLoss'):detr.index('class SetCriterionWithOutMatcher')]
+    check('StitchLoss casts fp32 before /tau', '.float()' in seg and '/ self.temperature' in seg)
+    check('StitchSimpleLoss casts fp32 before log_softmax',
+          'similarity_matrix.float()' in seg and 'F.log_softmax' in seg)
+
+    # 5) SDEdit: real diffusers pretrained path exists
+    check('SDEdit loads diffusers UNet2DModel', 'from diffusers import UNet2DModel' in diffusion
+          and 'pretrained_model_id' in diffusion)
+    check('untrained-path documented honestly', 'UNTRAINED until fit' in diffusion)
+
+    # 6) AMP/accum/clip order in trainer loop
+    loop_seg = trainer[trainer.index('_scaler.scale(loss / _accum).backward()'):]
+    check('clip runs AFTER scaler.unscale_',
+          loop_seg.index('_scaler.unscale_(self.optimizer)')
+          < loop_seg.index('clip_grad_norm_'))
+    check('scaler.step after clip',
+          loop_seg.index('clip_grad_norm_') < loop_seg.index('_scaler.step(self.optimizer)'))
+
+    # 7) color aug gated (default off)
+    check('color aug gated by augment_color flag',
+          'self.config.get("augment_color", False)' in dataset)
+
+    print(f'All {len(CHECKS)} audit checks passed.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

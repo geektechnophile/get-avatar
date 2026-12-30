@@ -193,9 +193,12 @@ class StitchLoss():
         self.temperature = float(temperature)
 
     def __call__(self, similarity_matrix, gt_pos_neg_indices):
-        simi_matrix = similarity_matrix.reshape(-1, similarity_matrix.shape[-1])
+        # AMP stability: cast to fp32 BEFORE temperature scaling/CE.
+        # sim/tau with tau=0.01 amplifies by 100x -- fp16 overflows here.
+        simi_matrix = similarity_matrix.float().reshape(-1, similarity_matrix.shape[-1])
         tmp = simi_matrix[gt_pos_neg_indices[:, :, 0]]
-        simi_res = torch.gather(tmp, -1, gt_pos_neg_indices[:, :, 1].unsqueeze(-1)) / self.temperature
+        simi_res = (torch.gather(tmp, -1, gt_pos_neg_indices[:, :, 1].unsqueeze(-1))
+                    / self.temperature).float()
         ce_label = torch.zeros(simi_res.shape[0]).to(simi_res.device)
         return F.cross_entropy(simi_res.squeeze(-1), ce_label.long()), (torch.max(simi_res.squeeze(-1), 1)[1] == 0).sum() * 1.0 / simi_res.shape[0]
 
@@ -204,12 +207,14 @@ class StitchSimpleLoss():
         self.temperature = float(temperature)
 
     def __call__(self, similarity_matrix, gt_matrix, gt_free_mask=None):
+        # AMP stability: fp32 before masked_fill / temperature / log_softmax.
+        similarity_matrix = similarity_matrix.float()
         if gt_free_mask is not None:
             gt_free_mask = gt_free_mask.reshape(gt_free_mask.shape[0], -1)
             similarity_matrix = torch.masked_fill(similarity_matrix, gt_free_mask.unsqueeze(1), -float("inf"))
             similarity_matrix = torch.masked_fill(similarity_matrix, gt_free_mask.unsqueeze(-1), 0)
 
-        simi_matrix = (similarity_matrix / self.temperature).reshape(-1, similarity_matrix.shape[-1])
+        simi_matrix = (similarity_matrix.float() / self.temperature).reshape(-1, similarity_matrix.shape[-1])
         gt = gt_matrix.reshape(-1, gt_matrix.shape[-1])
         gt_labels = torch.argmax(gt, dim=1).long()
         return F.nll_loss(F.log_softmax(simi_matrix, dim=-1), gt_labels), (torch.argmax(simi_matrix, dim=1) == gt_labels).sum() / simi_matrix.shape[0]

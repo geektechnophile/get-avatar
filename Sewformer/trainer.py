@@ -347,6 +347,15 @@ class TrainerDetr(Trainer):
         self.optimizer = torch.optim.AdamW(param_dicts, lr=float(self.setup["lr"]),
                                     weight_decay=float(self.setup["weight_decay"]))
         print('TrainerDetr::Using AdamW optimizer')
+        # Param-group audit (paper Section 5.1): group 0 = transformer/heads
+        # at setup lr (1e-4 paper); group 1 = ResNet-50 backbone at
+        # lr_backbone (1e-5 paper), independent of setup lr -- removing the
+        # historical /8 did NOT bump the backbone to 1e-4.
+        for _gi, _g in enumerate(self.optimizer.param_groups):
+            print('TrainerDetr::param_group[{}] lr={:.3e} weight_decay={:.1e} '
+                  'tensors={} elements={}'.format(
+                      _gi, _g['lr'], _g['weight_decay'], len(_g['params']),
+                      sum(_t.numel() for _t in _g['params'])))
     
     def _add_scheduler(self, steps_per_epoch):
         if 'lr_scheduling' in self.setup and self.setup["lr_scheduling"] == "OneCycleLR":
@@ -432,6 +441,25 @@ class TrainerDetr(Trainer):
         log_step = (wb.run.step - 1) if wb.run is not None else 0
         return_stitches = self.setup["return_stitches"]
 
+        # AMP + gradient accumulation (trainer.amp / amp_dtype /
+        # grad_accum_steps). Effective batch per process =
+        # batch_size * grad_accum_steps (x world size under DDP); see
+        # configs for the paper B=512 accounting. Clipping runs AFTER
+        # scaler.unscale_ in the training loop below.
+        _amp_enabled = bool(self.setup.get("amp", False)) and torch.cuda.is_available()
+        _amp_dtype_name = str(self.setup.get("amp_dtype", "float16")).lower()
+        _amp_dtype = torch.bfloat16 if _amp_dtype_name in ("bfloat16", "bf16") else torch.float16
+        _accum = max(1, int(self.setup.get("grad_accum_steps", 1)))
+        try:
+            _scaler = torch.amp.GradScaler(device_type='cuda', enabled=_amp_enabled)
+        except (AttributeError, TypeError):
+            _scaler = torch.GradScaler(enabled=_amp_enabled)
+        _device_type = 'cuda' if torch.cuda.is_available() else 'cpu'
+        print('TrainerDetr::AMP enabled={} dtype={} grad_accum_steps={} '
+              'micro_batch={} effective_batch_per_process={}'.format(
+                  _amp_enabled, _amp_dtype, _accum,
+                  self.setup.get('batch_size'), int(self.setup.get('batch_size', 0)) * _accum))
+
         if (self.setup["multiprocess"] and self.device == 0) or not self.setup["multiprocess"]:
             best_valid_loss = self.experiment.last_best_validation_loss()
             best_valid_loss = torch.tensor(best_valid_loss) if best_valid_loss is not None else None
@@ -440,27 +468,36 @@ class TrainerDetr(Trainer):
             model.train()
             criterion.train()
             self.datawraper.dataset.set_training(True)
+            self.optimizer.zero_grad()
+            _pending = False
+            _micro = 0
             for i, batch in enumerate(train_loader):
                 iter_items += 1
                 images, gt = batch['image'], batch['ground_truth']
                 images = images.to(self.device)
-                outputs = model(images,
-                                gt_stitches=gt["masked_stitches"], 
-                                gt_edge_mask=gt["stitch_edge_mask"], 
-                                return_stitches=return_stitches)
-                loss, loss_dict = criterion(outputs, gt, epoch=epoch)
+                with torch.autocast(device_type=_device_type, dtype=_amp_dtype,
+                                    enabled=_amp_enabled):
+                    outputs = model(images,
+                                    gt_stitches=gt["masked_stitches"],
+                                    gt_edge_mask=gt["stitch_edge_mask"],
+                                    return_stitches=return_stitches)
+                    loss, loss_dict = criterion(outputs, gt, epoch=epoch)
 
-                self.optimizer.zero_grad()
-                loss.backward()
-                # Gradient clipping (trainer.clip_max_norm; historically
-                # configured but never applied).
-                _clip = float(self.setup.get("clip_max_norm", 0.0) or 0.0)
-                if _clip > 0:
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), _clip)
-                self.optimizer.step()
-
-                if self.scheduler is not None:
-                    self.scheduler.step()
+                _scaler.scale(loss / _accum).backward()
+                _pending = True
+                _micro += 1
+                if _micro % _accum == 0:
+                    # Clip AFTER unscaling (unscaled grads), then step.
+                    _clip = float(self.setup.get("clip_max_norm", 0.0) or 0.0)
+                    if _clip > 0:
+                        _scaler.unscale_(self.optimizer)
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), _clip)
+                    _scaler.step(self.optimizer)
+                    _scaler.update()
+                    self.optimizer.zero_grad()
+                    _pending = False
+                    if self.scheduler is not None:
+                        self.scheduler.step()
 
                 log_step += 1
                 loss_dict.update({'epoch': epoch,
@@ -475,6 +512,19 @@ class TrainerDetr(Trainer):
                     if self.setup["dry_run"]:
                         break
             
+            if _pending:
+                # Flush the final partial accumulation window of the epoch.
+                _clip = float(self.setup.get("clip_max_norm", 0.0) or 0.0)
+                if _clip > 0:
+                    _scaler.unscale_(self.optimizer)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), _clip)
+                _scaler.step(self.optimizer)
+                _scaler.update()
+                self.optimizer.zero_grad()
+                _pending = False
+                if self.scheduler is not None:
+                    self.scheduler.step()
+
             model.eval()
             criterion.eval()
             self.datawraper.dataset.set_training(False)
@@ -483,11 +533,13 @@ class TrainerDetr(Trainer):
                 for batch in valid_loader:
                     images, gt = batch['image'], batch['ground_truth']
                     images = images.to(self.device)
-                    outputs = model(images, 
-                                    gt_stitches=gt["masked_stitches"], 
-                                    gt_edge_mask=gt["stitch_edge_mask"], 
-                                    return_stitches=return_stitches)
-                    loss, loss_dict = criterion(outputs, gt, epoch=epoch)
+                    with torch.autocast(device_type=_device_type, dtype=_amp_dtype,
+                                        enabled=_amp_enabled):
+                        outputs = model(images,
+                                        gt_stitches=gt["masked_stitches"],
+                                        gt_edge_mask=gt["stitch_edge_mask"],
+                                        return_stitches=return_stitches)
+                        loss, loss_dict = criterion(outputs, gt, epoch=epoch)
                     valid_losses.append(loss)
                     if len(valid_loss_dict) == 0:
                         valid_loss_dict = {'valid_' + key: [] for key in loss_dict}

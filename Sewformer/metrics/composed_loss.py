@@ -10,6 +10,10 @@ from metrics.losses import *
 from metrics.metrics import *
 from sklearn.metrics import confusion_matrix
 
+# Padded support-vector pair count -> number of support points:
+# pairs are enumerated triangularly (i <= j), count = P*(P+1)/2.
+_POINTS_FROM_PAIRS = {(pt * (pt + 1)) // 2: pt for pt in range(1, 64)}
+
 
 class ComposedLoss():
     """Base interface for compound loss objects"""
@@ -327,7 +331,9 @@ class ComposedPatternLoss():
             control_start = starts + control_scale[..., :1] * edge
             control_point = control_start + control_scale[..., 1:] * edge_perp
 
-            center_points = (1 - 0.7) ** 2 * starts + 2 * 0.7 * (1 - 0.7) * control_point + 0.7 ** 2 * ends
+            # Bezier midpoint B(0.5) = 0.25*start + 0.5*control + 0.25*end
+            # (paper Eq. (4)-(5)); matches GT construction in pattern_converter.
+            center_points = (1 - 0.5) ** 2 * starts + 2 * 0.5 * (1 - 0.5) * control_point + 0.5 ** 2 * ends
             return center_points
         
         scale = torch.tensor(self.gt_outline_stats["scale"]).to(pred_outlines.device)
@@ -438,10 +444,31 @@ class ComposedPatternLoss():
         gt_cm = gt_aug_outlines[..., :2].to(aug_pred.dtype) * scale + shift
         dists = torch.norm(pred_cm - gt_cm, dim=-1)  # (b, panel, pairs)
         b, n_panel = dists.shape[0], dists.shape[1]
-        panel_active = (gt_num_edges.view(b, n_panel) > 0).to(dists.dtype)
-        mask = panel_active.unsqueeze(-1).expand_as(dists)
-        denom = mask.sum().clamp(min=1.0)
-        return (dists * mask).sum() / denom
+        # Variable-edge-count normalization (paper Eq. (4)-(5) are per-panel):
+        # a panel with N_i edges has 2*N_i+1 support points (endpoints +
+        # Bezier midpoints + closing point); its all-pairs support vectors
+        # are the triangular pairs (r, c) with r <= c < 2*N_i+1 in the
+        # padded enumeration. Average within each panel first (denominator
+        # = that panel's valid pair count), then average over active panels
+        # -- panels with more edges do not dominate the loss.
+        n_pairs = dists.shape[-1]
+        _rows, _cols = np.triu_indices(_POINTS_FROM_PAIRS[n_pairs], 0) \
+            if n_pairs in _POINTS_FROM_PAIRS else (None, None)
+        if _rows is None:
+            # Fallback: global mean over active panels (padded-size mismatch).
+            panel_active = (gt_num_edges.view(b, n_panel) > 0).to(dists.dtype)
+            mask = panel_active.unsqueeze(-1).expand_as(dists)
+            return (dists * mask).sum() / mask.sum().clamp(min=1.0)
+        pair_row = torch.tensor(_rows, device=dists.device)
+        pair_col = torch.tensor(_cols, device=dists.device)
+        valid_points = (2 * gt_num_edges.view(b, n_panel) + 1)  # (b, panel)
+        pair_valid = (pair_row[None, None, :] < valid_points[:, :, None]) & \
+                     (pair_col[None, None, :] < valid_points[:, :, None])
+        pair_valid = pair_valid & (valid_points[:, :, None] > 2)
+        counts = pair_valid.sum(dim=-1).to(dists.dtype).clamp(min=1.0)  # (b, panel)
+        panel_mean = (dists * pair_valid.to(dists.dtype)).sum(dim=-1) / counts
+        active = (gt_num_edges.view(b, n_panel) > 0)
+        return panel_mean[active].mean() if active.any() else (dists * 0).sum()
 
     def _rotation_paper_loss(self, pred_rotations, gt_rotations):
         """Rotation error in metric space: de-standardize quaternions,
@@ -452,8 +479,13 @@ class ComposedPatternLoss():
                              dtype=pred_rotations.dtype)
         shift = torch.tensor(self.gt_rotation_stats["shift"], device=pred_rotations.device,
                              dtype=pred_rotations.dtype)
-        p = torch.nn.functional.normalize(pred_rotations * scale + shift, dim=-1)
-        g = torch.nn.functional.normalize(gt_rotations.to(pred_rotations.dtype) * scale + shift, dim=-1)
+        # Explicit S^3 projection with eps-clamped norm (no reliance on
+        # F.normalize's internal epsilon), antipodal double-cover handled
+        # by the absolute inner product: 1 - |<q, q_hat>|.
+        p_raw = pred_rotations * scale + shift
+        g_raw = gt_rotations.to(pred_rotations.dtype) * scale + shift
+        p = p_raw / p_raw.norm(dim=-1, keepdim=True).clamp(min=1e-8)
+        g = g_raw / g_raw.norm(dim=-1, keepdim=True).clamp(min=1e-8)
         dot = (p * g).sum(dim=-1).abs().clamp(max=1.0)
         return (1.0 - dot).mean()
 

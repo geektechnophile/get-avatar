@@ -126,7 +126,7 @@ NN:
 trainer:
   dry_run: false
   random_seed: 1
-  batch_size: 512
+  batch_size: 64
   devices:
   - 0
   - 1
@@ -145,6 +145,9 @@ trainer:
   lr_scheduling: warm_cosine
   warmup_divisor: 8
   warmup_epochs: 5
+  amp: true
+  amp_dtype: float16
+  grad_accum_steps: 1
   lr_drop: 200
   clip_max_norm: 0.1
   early_stopping:

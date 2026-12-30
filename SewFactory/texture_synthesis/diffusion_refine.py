@@ -67,16 +67,62 @@ class NoisePredictorUNet(nn.Module):
         return self.out(u1)
 
 
-class SDEditRefiner(nn.Module):
-    """SDEdit: noise T_gen to t0, then DDIM-denoise to T_out."""
+class _DiffusersNoisePredictor(nn.Module):
+    """Adapter exposing a diffusers UNet2DModel through the (x, t) -> eps
+    interface used by SDEditRefiner."""
 
-    def __init__(self, timesteps=1000, beta_start=1e-4, beta_end=0.02, base_ch=64):
+    def __init__(self, unet):
+        super().__init__()
+        self.unet = unet
+
+    def forward(self, x, t):
+        out = self.unet(sample=x, timestep=t, return_dict=False)
+        if isinstance(out, (tuple, list)):
+            return out[0]
+        return out.sample
+
+
+class SDEditRefiner(nn.Module):
+    """SDEdit: noise T_gen to t0, then DDIM-denoise to T_out.
+
+    Weight provenance (explicit, no silent placeholder):
+    * ``pretrained_model_id`` given -> loads REAL pretrained diffusion
+      weights via diffusers (e.g. ``google/ddpm-celebahq-256``,
+      subfolder ``unet``), frozen (requires_grad=False). Requires the
+      ``diffusers`` package and network access on first use.
+    * omitted -> instantiates ``NoisePredictorUNet`` with random init;
+      it is UNTRAINED until fit with ``training_loss`` (the texture
+      synthesis trainer does this when no pretrained id is passed).
+    """
+
+    def __init__(self, timesteps=1000, beta_start=1e-4, beta_end=0.02, base_ch=64,
+                 pretrained_model_id=None, pretrained_subfolder='unet'):
         super().__init__()
         self.timesteps = timesteps
         betas = torch.linspace(beta_start, beta_end, timesteps)
         alphas_cumprod = torch.cumprod(1.0 - betas, dim=0)
         self.register_buffer('alphas_cumprod', alphas_cumprod)
-        self.model = NoisePredictorUNet(base_ch=base_ch)
+        self.pretrained_model_id = pretrained_model_id
+        self.sample_size = None
+        if pretrained_model_id:
+            try:
+                from diffusers import UNet2DModel
+            except ImportError as e:
+                raise ImportError(
+                    'SDEditRefiner(pretrained_model_id=...) requires the '
+                    'diffusers package: pip install diffusers') from e
+            unet = UNet2DModel.from_pretrained(pretrained_model_id,
+                                               subfolder=pretrained_subfolder)
+            if unet.config.in_channels != 3 or unet.config.out_channels != 3:
+                raise ValueError(
+                    f'pretrained UNet must be pixel-space 3-channel, got '
+                    f'in={unet.config.in_channels} out={unet.config.out_channels}')
+            for _prm in unet.parameters():
+                _prm.requires_grad_(False)
+            self.model = _DiffusersNoisePredictor(unet)
+            self.sample_size = getattr(unet.config, 'sample_size', None)
+        else:
+            self.model = NoisePredictorUNet(base_ch=base_ch)
 
     def q_sample(self, x0, t, noise=None):
         noise = torch.randn_like(x0) if noise is None else noise
@@ -88,6 +134,10 @@ class SDEditRefiner(nn.Module):
         """Perturb ``t_gen`` to ``t0`` and DDIM-denoise in ``steps`` steps."""
         if not (0 <= t0 < self.timesteps):
             raise ValueError(f't0 must be in [0, {self.timesteps}), got {t0}')
+        if self.sample_size is not None and t_gen.shape[-1] != self.sample_size:
+            raise ValueError(
+                f'pretrained UNet expects {self.sample_size}x{self.sample_size} '
+                f'inputs, got {t_gen.shape[-1]}x{t_gen.shape[-2]}; resize first')
         device = t_gen.device
         x, _ = self.q_sample(t_gen, torch.full((t_gen.size(0),), t0, device=device, dtype=torch.long))
         ts = torch.linspace(t0, 0, steps + 1, device=device).long().tolist()

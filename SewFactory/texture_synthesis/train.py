@@ -65,6 +65,9 @@ def main():
     ap.add_argument('--batch-size', type=int, default=4)
     ap.add_argument('--lr', type=float, default=2e-4)
     ap.add_argument('--out', default='texture_synthesis.pt')
+    ap.add_argument('--pretrained-model-id', default='',
+                    help='diffusers model id for REAL pretrained SDEdit weights '
+                         '(e.g. google/ddpm-celebahq-256); empty = train UNet from scratch')
     ap.add_argument('--refine-every', type=int, default=5,
                     help='validate with SDEdit refinement every N epochs (0=off)')
     ap.add_argument('--device', default='cuda' if torch.cuda.is_available() else 'cpu')
@@ -76,13 +79,18 @@ def main():
     extractor = NeuralTextureExtractor().to(device)
     generator = HumanTextureSynthesis(guidance_ch=8).to(device)
     discriminator = PatchDiscriminator().to(device)
-    refiner = SDEditRefiner().to(device)
+    refiner = SDEditRefiner(
+        pretrained_model_id=(args.pretrained_model_id or None)).to(device)
     criterion = TextureSynthesisLoss()
 
     opt_g = torch.optim.Adam(list(extractor.parameters()) + list(generator.parameters()),
                              lr=args.lr, betas=(0.5, 0.999))
     opt_d = torch.optim.Adam(discriminator.parameters(), lr=args.lr, betas=(0.5, 0.999))
-    opt_r = torch.optim.Adam(refiner.model.parameters(), lr=args.lr, betas=(0.5, 0.999))
+    _refiner_params = [prm for prm in refiner.model.parameters() if prm.requires_grad]
+    opt_r = torch.optim.Adam(_refiner_params, lr=args.lr, betas=(0.5, 0.999)) \
+        if _refiner_params else None
+    if opt_r is None:
+        print('SDEdit: frozen pretrained weights -- refiner training skipped')
 
     for epoch in range(args.epochs):
         for batch in loader:
@@ -106,12 +114,17 @@ def main():
                                                      real_feats, fake_feats)
             opt_g.zero_grad(); loss_g.backward(); opt_g.step()
 
-            # --- diffusion refiner step (epsilon prediction) ---
-            loss_r = refiner.training_loss(target)
-            opt_r.zero_grad(); loss_r.backward(); opt_r.step()
+            # --- diffusion refiner step (epsilon prediction; skipped when
+            # frozen pretrained weights are loaded) ---
+            if opt_r is not None:
+                loss_r = refiner.training_loss(target)
+                opt_r.zero_grad(); loss_r.backward(); opt_r.step()
+                _r_str = f'{loss_r.item():.4f}'
+            else:
+                _r_str = 'frozen'
 
             print(f'epoch {epoch} D={loss_d.item():.4f} G={loss_g.item():.4f} '
-                  f'R={loss_r.item():.4f} ' +
+                  f'R={_r_str} ' +
                   ' '.join(f'{k}={v.item():.3f}' for k, v in parts.items()))
 
         if args.refine_every and (epoch + 1) % args.refine_every == 0:

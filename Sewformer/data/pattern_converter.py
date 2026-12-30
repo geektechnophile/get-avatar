@@ -385,8 +385,11 @@ class NNSewingPattern(VisPattern):
         control_start = start + control_scale[:, 0][..., np.newaxis] * edge
         control_point = control_start + control_scale[:, 1][..., np.newaxis] * edge_perp
 
-        # get the center point on the curve
-        center_point = (1 - 0.7) ** 2 * start + 2 * 0.7 * (1 - 0.7) * control_point + 0.7 ** 2 * end
+        # get the center (midpoint) of the curve: quadratic Bezier at t=0.5,
+        # B(0.5) = 0.25*start + 0.5*control_point + 0.25*end (paper Eq. (4)-(5)
+        # support vectors use endpoints + midpoints; the historical t=0.7
+        # point was not the Bezier midpoint).
+        center_point = (1 - 0.5) ** 2 * start + 2 * 0.5 * (1 - 0.5) * control_point + 0.5 ** 2 * end
 
         return control_point, center_point 
     

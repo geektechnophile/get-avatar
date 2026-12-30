@@ -5,6 +5,8 @@ Pillow
 PyYAML
 scikit-learn
 huggingface_hub
+# Optional: real pretrained SDEdit weights in SewFactory/texture_synthesis
+diffusers
 # Legacy runtime deps
 matplotlib
 sparsemax
