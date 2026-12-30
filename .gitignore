@@ -1,2 +1,4 @@
 *.pth
 __pycache__
+# Datasets / external checkouts fetched by tools/resolve_datasets.py
+external/

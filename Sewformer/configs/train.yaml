@@ -1,7 +1,11 @@
-# Training configuration for Pattern Shape prediction model 
-# (part I of NeuralTailor)
-
-# 0.5 * stitch cls loss (focal loss) + 0.005 * stitch ce loss + 5 * panel loss
+# Paper training configuration (arXiv:2311.04218v1, Sections 4.2/5.1):
+#   L = 10*L_panel + 0.5*L_stitch + 1*L_SMPL   (Eq. 2, paper_weighting)
+#   AdamW lr 1e-4 (transformer) / 1e-5 (backbone), wd 1e-4, 40 epochs,
+#   batch 512 on 8xA100 via torchrun (see train.py). For a single 8GB GPU
+#   use configs/train_1gpu_8gb.yaml instead.
+# The auxiliary focal edge-classification head (candidate restriction for
+# stitch decoding) is a repository addition outside Eq. (2); its weight is
+# loss.focal_weight.
 
 experiment:
   project_name: Pattern-Recovery
@@ -25,8 +29,12 @@ dataset:
   translation_size: 3
   use_sim: true
   use_smpl_loss: true
-  img_size: 1024
+  smpl_mode: axis_angle24   # paper: L_SMPL over theta in R^{24x3}; legacy released ckpt: rot6d22
+  provide_aug_outlines: true  # false -> L_shape-NT ablation (Section 5.3)
+  stitch_decode_use_prob: true  # false -> paper length-based edge validity at export
+  img_size: 384
   augment: true
+  augment_color: false
 
   panel_classification: ./assets/data_configs/panel_classes_condenced.json 
   filter_by_params: ./assets/data_configs/param_filter.json
@@ -45,10 +53,12 @@ dataset:
       translations: [-55.25636 , -20.001333, -17.086796]
 
 data_split:
-  type: percent
-  split_on: folder
+  # Paper Section 3.1: no garment or pose repeats across train/test.
+  type: group_disjoint
+  group_by: pose_garment   # or 'topology' for unseen-topology evaluation (Section 5.6)
   valid_per_type: 5
-  test_per_type: 90
+  test_per_type: 9
+  random_seed: 1
 
 
 # ----- Network Architecture --------
@@ -62,9 +72,12 @@ NN:
   masks: 
   max_num_edges: 56
   backbone: resnet50
+  backbone_pretrained: true   # paper Section 5.1: ImageNet-pretrained backbone
   in_channel: 3
   dilation: True
   position_embedding: sine
+  edge_query_fusion: sum      # paper Section 4.1.2 (legacy released ckpt: concat)
+  edge_decoder_mode: two_level  # paper architecture; 'one_level' = Sewformer-dagger ablation
 
   # Transformer
   enc_layers: 6 
@@ -86,6 +99,14 @@ NN:
       rotation_loss_weight: 1. 
       translation_loss_weight: 1.
     stitches: ce                  # ce, simple
+    paper_weighting: true         # Eq. (2): 10*L_panel + 0.5*L_stitch + 1*L_SMPL
+    panel_weight: 10.
+    stitch_weight: 0.5
+    smpl_weight: 1.
+    focal_weight: 0.5             # auxiliary edge-classification head (not in Eq. 2)
+    stitch_temperature: 0.01
+    shape_loss_mode: support_vector_paper  # 'plain' -> L_shape-NT ablation
+    rotation_translation_mode: paper       # metric-space RT loss (Section 4.2.1)
     lepoch: 0
     eos_coef: 0.1
     aux_loss: false
@@ -98,15 +119,17 @@ NN:
 trainer: 
   dry_run: False
   random_seed: 1
-  batch_size: 64
-  devices: [0]
+  batch_size: 512
+  devices: [0, 1, 2, 3, 4, 5, 6, 7]
   without_matcher: true
   epochs: 40
-  lr: 0.0002
+  lr: 0.0001
   lr_backbone: 1e-5
   optimizer: AdamW
   weight_decay: 1e-4
   lr_scheduling: "warm_cosine"
+  warmup_divisor: 8
+  warmup_epochs: 5
   lr_drop: 200
   clip_max_norm: 0.1
   early_stopping:

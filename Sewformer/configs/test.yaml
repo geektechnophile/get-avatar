@@ -6,8 +6,10 @@
 experiment:
   project_name: Garments-Reconstruction
   run_name: Detr2d-V6-final-dif-ce-focal-schd-agp
-  run_id: 
+  run_id:
   local_dir: ./garment_outputs/Detr2d-V6-final-dif-ce-focal-schd-agp
+  is_training: False
+  wandb_mode: offline
 
 # ----- Dataset-related properties -----
 dataset:
@@ -29,8 +31,10 @@ dataset:
   augment: true
   use_sim: true
   use_smpl_loss: true
+  smpl_mode: rot6d22        # legacy released-checkpoint parameterization
+  stitch_decode_use_prob: true
 
-  img_size: 1024
+  img_size: 384
   
   panel_classification: ./assets/data_configs/panel_classes_condenced.json 
   filter_by_params: ./assets/data_configs/param_filter.json
@@ -62,9 +66,12 @@ NN:
   masks: 
   max_num_edges: 56
   backbone: resnet50
+  backbone_pretrained: false  # checkpoint carries trained weights; no download
   in_channel: 3
   dilation: True
   position_embedding: sine
+  edge_query_fusion: concat   # legacy released-checkpoint architecture
+  edge_decoder_mode: two_level
 
   # Transformer
   enc_layers: 6 
@@ -86,6 +93,10 @@ NN:
       rotation_loss_weight: 1. 
       translation_loss_weight: 1.
     stitches: ce                  # ce, simple
+    paper_weighting: false        # legacy weighting of the released checkpoint
+    shape_loss_mode: mse_legacy
+    rotation_translation_mode: mse_legacy
+    stitch_temperature: 0.01
     lepoch: -1
     eos_coef: 0.1
     aux_loss: false
@@ -114,4 +125,4 @@ trainer:
     window: 0.0001
     patience: 50
   with_visualization: True  # Log visualizations of predicted sewing patterns
-  return_stitches: false
+  return_stitches: true      # stitch similarity/decode active for evaluation

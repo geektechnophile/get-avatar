@@ -1,3 +1,11 @@
+# Core ML stack (previously missing: torch/torchvision/Pillow/PyYAML/sklearn)
+torch>=2.0
+torchvision
+Pillow
+PyYAML
+scikit-learn
+huggingface_hub
+# Legacy runtime deps
 matplotlib
 sparsemax
 numpy
@@ -11,4 +19,3 @@ entmax
 numba
 pytz
 cairosvg
-

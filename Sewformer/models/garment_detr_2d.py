@@ -21,15 +21,25 @@ from .position_encoding import build_position_encoding
 from .transformer import build_transformer, TransformerDecoder, TransformerDecoderLayer
 
 from metrics.composed_loss import ComposedLoss, ComposedPatternLoss
+from data.stitch_decode import (greedy_stitch_decode, binary_precision_recall_f1,
+                                stitch_precision_recall_f1)
 
 class GarmentDETRv6(nn.Module):
-    def __init__(self, backbone, panel_transformer, num_panel_queries, num_edges, num_joints, **edge_kwargs):
+    def __init__(self, backbone, panel_transformer, num_panel_queries, num_edges, num_joints,
+                 joint_output_dim=6, edge_query_fusion='concat', edge_decoder_mode='two_level',
+                 **edge_kwargs):
         super().__init__()
         self.backbone = backbone
-        
+
         self.num_panel_queries = num_panel_queries
         self.num_joint_queries = num_joints
         self.panel_transformer = panel_transformer
+        # Paper Section 4.1.2: edge embedding = SUM of panel feature and
+        # projected coarse edge ('sum') vs legacy concatenation ('concat',
+        # released checkpoint). 'one_level' = Sewformer-dagger ablation
+        # (Section 5.3): panel tokens + MLP predict edges directly.
+        self.edge_query_fusion = edge_query_fusion
+        self.edge_decoder_mode = edge_decoder_mode
 
         self.hidden_dim = self.panel_transformer.d_model
 
@@ -39,7 +49,8 @@ class GarmentDETRv6(nn.Module):
 
         self.input_proj = nn.Conv2d(backbone.num_channels, self.hidden_dim, kernel_size=1)
         self.panel_rt_decoder = MLP(self.hidden_dim, self.hidden_dim, 7, 2)
-        self.joints_decoder = MLP(self.hidden_dim, self.hidden_dim, 6, 2)
+        # SMPL head: 6D rotations x22 (legacy) or axis-angle R^{24x3} (paper)
+        self.joints_decoder = MLP(self.hidden_dim, self.hidden_dim, joint_output_dim, 2)
 
         self.num_edges = num_edges
         self.num_edge_queries = self.num_panel_queries * num_edges
@@ -47,7 +58,11 @@ class GarmentDETRv6(nn.Module):
 
 
         self.panel_decoder = MLP(self.hidden_dim, self.hidden_dim, self.num_edges * 4, 2)
-        self.edge_query_mlp = MLP(self.hidden_dim + 4, self.hidden_dim, self.hidden_dim, 1)
+        if self.edge_query_fusion == 'sum':
+            self.edge_proj = nn.Linear(4, self.hidden_dim)
+            self.edge_query_mlp = MLP(self.hidden_dim, self.hidden_dim, self.hidden_dim, 1)
+        else:
+            self.edge_query_mlp = MLP(self.hidden_dim + 4, self.hidden_dim, self.hidden_dim, 1)
 
         self.build_edge_decoder(self.hidden_dim, self.edge_kwargs["nheads"], 
                                 self.hidden_dim, self.edge_kwargs["dropout"], 
@@ -169,25 +184,32 @@ class MLP(nn.Module):
         return x
 
 class StitchLoss():
-    def __init__(self):
+    """CE over sampled pos/neg edge pairs. Similarity temperature is
+    configurable (loss.stitch_temperature); paper Section 4.2 does not
+    specify one, so the released-checkpoint calibration 0.01 is default."""
+    def __init__(self, temperature=0.01):
         super().__init__()
         self.loss = nn.BCEWithLogitsLoss()
+        self.temperature = float(temperature)
 
     def __call__(self, similarity_matrix, gt_pos_neg_indices):
         simi_matrix = similarity_matrix.reshape(-1, similarity_matrix.shape[-1])
         tmp = simi_matrix[gt_pos_neg_indices[:, :, 0]]
-        simi_res = torch.gather(tmp, -1, gt_pos_neg_indices[:, :, 1].unsqueeze(-1)) / 0.01
+        simi_res = torch.gather(tmp, -1, gt_pos_neg_indices[:, :, 1].unsqueeze(-1)) / self.temperature
         ce_label = torch.zeros(simi_res.shape[0]).to(simi_res.device)
         return F.cross_entropy(simi_res.squeeze(-1), ce_label.long()), (torch.max(simi_res.squeeze(-1), 1)[1] == 0).sum() * 1.0 / simi_res.shape[0]
 
 class StitchSimpleLoss():
+    def __init__(self, temperature=0.01):
+        self.temperature = float(temperature)
+
     def __call__(self, similarity_matrix, gt_matrix, gt_free_mask=None):
         if gt_free_mask is not None:
             gt_free_mask = gt_free_mask.reshape(gt_free_mask.shape[0], -1)
             similarity_matrix = torch.masked_fill(similarity_matrix, gt_free_mask.unsqueeze(1), -float("inf"))
             similarity_matrix = torch.masked_fill(similarity_matrix, gt_free_mask.unsqueeze(-1), 0)
 
-        simi_matrix = (similarity_matrix / 0.01).reshape(-1, similarity_matrix.shape[-1])
+        simi_matrix = (similarity_matrix / self.temperature).reshape(-1, similarity_matrix.shape[-1])
         gt = gt_matrix.reshape(-1, gt_matrix.shape[-1])
         gt_labels = torch.argmax(gt, dim=1).long()
         return F.nll_loss(F.log_softmax(simi_matrix, dim=-1), gt_labels), (torch.argmax(simi_matrix, dim=1) == gt_labels).sum() / simi_matrix.shape[0]
@@ -241,7 +263,26 @@ class SetCriterionWithOutMatcher(nn.Module):
             edge_cls_gt = (~ground_truth["free_edges_mask"].view(b, -1)).float().to(outputs["edge_cls"].device)
             edge_cls_loss = torchvision.ops.sigmoid_focal_loss(outputs["edge_cls"].squeeze(-1), edge_cls_gt, reduction="mean")
             
-            if self.config["loss"]["stitches"] == "ce" and epoch != -1:
+            _loss_cfg = self.config["loss"]
+            if _loss_cfg.get("paper_weighting", False) and epoch != -1:
+                # Paper Eq. (2): L = 10*L_panel + 0.5*L_stitch + 1*L_SMPL.
+                # Composed full_loss == L_panel (shape+loop+RT). The focal
+                # edge-classification term trains the auxiliary candidate
+                # head; not part of Eq. (2), weight configurable.
+                panel_weight = float(_loss_cfg.get("panel_weight", 10.))
+                stitch_weight = float(_loss_cfg.get("stitch_weight", 0.5))
+                focal_weight = float(_loss_cfg.get("focal_weight", 0.5))
+                full_loss = full_loss * panel_weight
+                loss_dict.update({"panel_loss_weighted": full_loss})
+                edge_cls_acc = ((F.sigmoid(outputs["edge_cls"].squeeze(-1)) > 0.5) == edge_cls_gt).sum().float() / (edge_cls_gt.shape[0] * edge_cls_gt.shape[1])
+                loss_dict.update({"stitch_edge_cls_acc": edge_cls_acc,
+                                  "stitch_cls_loss": focal_weight * edge_cls_loss})
+                full_loss += loss_dict["stitch_cls_loss"]
+                stitch_loss, stitch_acc = self.stitch_ce_loss(outputs["edge_similarity"], ground_truth["label_indices"])
+                if stitch_loss is not None and stitch_acc is not None:
+                    loss_dict.update({"stitch_ce_loss": stitch_weight * stitch_loss, "stitch_acc": stitch_acc})
+                    full_loss += loss_dict["stitch_ce_loss"]
+            elif self.config["loss"]["stitches"] == "ce" and epoch != -1:
                 full_loss = full_loss * 10
                 loss_dict.update({"stitch_cls_loss": 0.5 * edge_cls_loss})
                 edge_cls_acc = ((F.sigmoid(outputs["edge_cls"].squeeze(-1)) > 0.5) == edge_cls_gt).sum().float() / (edge_cls_gt.shape[0] * edge_cls_gt.shape[1])
@@ -290,34 +331,27 @@ class SetCriterionWithOutMatcher(nn.Module):
             for b in range(bs):
                 edge_cls_gt = (~ground_truth["free_edges_mask"][b]).flatten()
                 edge_cls_pr = (F.sigmoid(outputs["edge_cls"][b].squeeze(-1)) > 0.5).flatten()
-                cls_rept = classification_report(edge_cls_gt.detach().cpu().numpy(), edge_cls_pr.detach().cpu().numpy(), labels=[0,1])
-                strs = cls_rept.split("\n")[3].split()
-                st_edge_precision, st_edge_recall, st_edge_f1_score = float(strs[1]), float(strs[2]), float(strs[3])
+                # Direct P/R/F1 (historically parsed from sklearn report text;
+                # the adjacency branch also had true/pred arguments swapped).
+                st_edge_precision, st_edge_recall, st_edge_f1_score = binary_precision_recall_f1(
+                    edge_cls_gt.detach().cpu().numpy(), edge_cls_pr.detach().cpu().numpy())
                 edge_similarity = outputs["edge_similarity"][b]
 
                 st_cls_pr = (F.sigmoid(outputs["edge_similarity"][b].squeeze(-1)) > 0.5).flatten()
-                stitch_cls_rept = classification_report(st_cls_pr.detach().cpu().numpy(), ground_truth["stitch_adj"][b].flatten().detach().cpu().numpy(), labels=[0, 1])
-                strs = stitch_cls_rept.split("\n")[3].split()
-                st_adj_edge_precision, st_adj_edge_recall, st_adj_edge_f1_score = float(strs[1]), float(strs[2]), float(strs[3])
+                st_adj_edge_precision, st_adj_edge_recall, st_adj_edge_f1_score = binary_precision_recall_f1(
+                    ground_truth["stitch_adj"][b].flatten().detach().cpu().numpy(),
+                    st_cls_pr.detach().cpu().numpy())
 
                 st_adj_precs.append(st_adj_edge_precision)
                 st_adj_recls.append(st_adj_edge_recall)
                 st_adj_f1s.append(st_adj_edge_f1_score)
 
-                if self.config["loss"]["stitches"] == "simple":
-                    simi_matrix = edge_similarity + edge_similarity.transpose(0, 1)
-                simi_matrix = torch.masked_fill(edge_similarity, (~edge_cls_pr).unsqueeze(0), -float("inf"))
-                simi_matrix = torch.masked_fill(simi_matrix, (~edge_cls_pr).unsqueeze(-1), 0)
-                simi_matrix = torch.triu(simi_matrix, diagonal=1)
-                stitches = []
-                num_stitches = edge_cls_pr.nonzero().shape[0] // 2
-                for i in range(num_stitches):
-                    index = (simi_matrix == torch.max(simi_matrix)).nonzero()
-                    stitches.append((index[0, 0].cpu().item(), index[0, 1].cpu().item()))
-                    simi_matrix[index[0, 0], :] = -float("inf")
-                    simi_matrix[index[0, 1], :] = -float("inf")
-                    simi_matrix[:, index[0, 0]] = -float("inf")
-                    simi_matrix[:, index[0, 1]] = -float("inf")
+                # Shared greedy decoder (data.stitch_decode), identical to export path.
+                _pairs = greedy_stitch_decode(
+                    edge_similarity.detach().cpu().numpy(),
+                    active_mask=edge_cls_pr.detach().cpu().numpy().astype(bool),
+                    symmetrize=(self.config["loss"]["stitches"] == "simple"))
+                stitches = [(int(a), int(c)) for a, c in _pairs]
                 
                 st_precision, st_recall, st_f1_score = SetCriterionWithOutMatcher.set_precision_recall(stitches, ground_truth["stitches"][b])
 
@@ -333,26 +367,15 @@ class SetCriterionWithOutMatcher(nn.Module):
     
     @staticmethod
     def set_precision_recall(pred_stitches, gt_stitches):
-        
-        def elem_eq(a, b):
-            return (a[0] == b[0] and a[1] == b[1]) or (a[0] == b[1] and a[1] == b[0])
-        
-        gt_stitches = gt_stitches.transpose(0, 1).cpu().detach().numpy()
-        true_pos = 0
-        false_pos = 0
-        false_neg = 0
-        for pstitch in pred_stitches:
-            for gstitch in gt_stitches:
-                if elem_eq(pstitch, gstitch):
-                    true_pos += 1
-        false_pos = len(pred_stitches) - true_pos
-        false_neg = len(gt_stitches) - (gt_stitches == -1).sum() / 2  - true_pos
+        """Set-based stitch P/R/F1 via data.stitch_decode (padding-filtered)."""
+        gt_arr = gt_stitches
+        if torch.is_tensor(gt_arr):
+            gt_arr = gt_arr.detach().cpu().numpy()
+        gt_arr = np.asarray(gt_arr)
+        if gt_arr.ndim == 2 and gt_arr.shape[0] == 2 and gt_arr.shape[1] != 2:
+            gt_arr = np.transpose(gt_arr, (1, 0))
+        return stitch_precision_recall_f1(pred_stitches, gt_arr)
 
-        precision = true_pos / (true_pos + false_pos + 1e-6)
-        recall = true_pos / (true_pos + false_neg)
-        f1_score = 2 * precision * recall / (precision + recall + 1e-6)
-        return precision, recall, f1_score
-    
     def with_quality_eval(self, ):
         if hasattr(self.composed_loss, "with_quality_eval"):
             self.composed_loss.with_quality_eval = True

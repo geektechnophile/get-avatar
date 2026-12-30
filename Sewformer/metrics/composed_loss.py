@@ -157,6 +157,9 @@ class ComposedPatternLoss():
             'panel_order_inariant_loss': True,
             'order_by': 'placement',
             'epoch_with_order_matching': 0,
+            # Paper-fidelity modes (Section 4.2.1)
+            'shape_loss_mode': 'mse_legacy',
+            'rotation_translation_mode': 'mse_legacy',
         }
         self.config.update(in_config)  # override with requested settings
 
@@ -173,8 +176,16 @@ class ComposedPatternLoss():
 
         data_stats = data_config['standardize']
         self.gt_outline_stats = {
-            'shift': data_stats['gt_shift']['outlines'], 
+            'shift': data_stats['gt_shift']['outlines'],
             'scale': data_stats['gt_scale']['outlines']
+        }
+        self.gt_rotation_stats = {
+            'shift': data_stats['gt_shift']['rotations'],
+            'scale': data_stats['gt_scale']['rotations']
+        }
+        self.gt_translation_stats = {
+            'shift': data_stats['gt_shift']['translations'],
+            'scale': data_stats['gt_scale']['translations']
         }
 
         # store moving-around-clusters info
@@ -358,9 +369,17 @@ class ComposedPatternLoss():
         loss_dict = {}
 
         if 'shape' in self.l_components:
-            if "aug_outlines" in ground_truth:
-                aug_pred_outlines = self.pred_to_aug_outlines(preds['outlines'])
-                pattern_loss = self.regression_loss(aug_pred_outlines, ground_truth["aug_outlines"])
+            _shape_mode = self.config.get('shape_loss_mode', 'mse_legacy')
+            if _shape_mode == 'plain':
+                # L_shape-NT ablation (Section 5.3): plain outline regression.
+                pattern_loss = self.regression_loss(preds['outlines'], ground_truth['outlines'])
+            elif "aug_outlines" in ground_truth:
+                if _shape_mode == 'support_vector_paper':
+                    pattern_loss = self._support_vector_shape_loss(
+                        preds['outlines'], ground_truth["aug_outlines"], gt_num_edges)
+                else:
+                    aug_pred_outlines = self.pred_to_aug_outlines(preds['outlines'])
+                    pattern_loss = self.regression_loss(aug_pred_outlines, ground_truth["aug_outlines"])
             else:
                 pattern_loss = self.regression_loss(preds['outlines'], ground_truth['outlines'])
             

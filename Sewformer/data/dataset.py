@@ -452,7 +452,9 @@ class GarmentDetrDataset(Dataset):
             'stitches': stitches, 'stitch_adj': stitch_adj, 'free_edges_mask': free_edges_mask, 'stitch_tags': stitch_tags
         }
 
-        if aug_outlines[0] is not None:
+        # Support-vector GT (paper Section 4.2.1). The L_shape-NT ablation
+        # (Section 5.3) disables it via provide_aug_outlines: false.
+        if aug_outlines[0] is not None and self.config.get("provide_aug_outlines", True):
             ground_truth.update({"aug_outlines": aug_outlines})
 
         return ground_truth

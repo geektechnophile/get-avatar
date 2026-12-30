@@ -16,6 +16,12 @@ from data.transforms import denormalize_img_transforms
 # from data.transforms import make_image_augments
 from warm_cosine_scheduler import GradualWarmupScheduler
 
+
+def _wb_log(data, step=None):
+    """Log to wandb only when a run is active (offline/disabled safe)."""
+    if wb.run is not None:
+        wb.log(data, step=step)
+
 class Trainer():
     def __init__(
             self, 
@@ -153,7 +159,7 @@ class Trainer():
     def _start_experiment(self, model, config=None):
         self.experiment.init_run({'trainer': self.setup})
 
-        if wb.run.resumed:
+        if wb.run is not None and wb.run.resumed:
             start_epoch = self._restore_run(model)
             self.experiment.checkpoint_counter = start_epoch
             print('{}::Resumed run {} from epoch {}'.format(self.__class__.__name__, self.experiment.cloud_path(), start_epoch))
@@ -353,11 +359,18 @@ class TrainerDetr(Trainer):
             )
         elif 'lr_scheduling' in self.setup and self.setup["lr_scheduling"] == "warm_cosine":
 
-            consine_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(self.optimizer, 
-                                                                           T_max=self.setup["epochs"] * steps_per_epoch, 
-                                                                           eta_min=0, 
+            # Warmup from lr/warmup_divisor to lr over warmup_epochs, then
+            # cosine decay. Explicit config (defaults reproduce the released
+            # schedule shape without the historical hidden /8 LR rescale).
+            _divisor = float(self.setup.get("warmup_divisor", 8))
+            _warm_epochs = int(self.setup.get("warmup_epochs", 5))
+            for _group in self.optimizer.param_groups:
+                _group['lr'] = _group['lr'] / _divisor
+            consine_scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(self.optimizer,
+                                                                           T_max=self.setup["epochs"] * steps_per_epoch,
+                                                                           eta_min=0,
                                                                            last_epoch=-1)
-            self.scheduler = GradualWarmupScheduler(self.optimizer, multiplier=8, total_epoch=5 * steps_per_epoch, after_scheduler=consine_scheduler)
+            self.scheduler = GradualWarmupScheduler(self.optimizer, multiplier=_divisor, total_epoch=_warm_epochs * steps_per_epoch, after_scheduler=consine_scheduler)
 
         else:
             self.scheduler = None 
@@ -439,17 +452,22 @@ class TrainerDetr(Trainer):
 
                 self.optimizer.zero_grad()
                 loss.backward()
+                # Gradient clipping (trainer.clip_max_norm; historically
+                # configured but never applied).
+                _clip = float(self.setup.get("clip_max_norm", 0.0) or 0.0)
+                if _clip > 0:
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), _clip)
                 self.optimizer.step()
 
                 if self.scheduler is not None:
                     self.scheduler.step()
-                
+
                 log_step += 1
-                loss_dict.update({'epoch': epoch, 
-                                  'batch': i, 
-                                  'loss': loss, 
+                loss_dict.update({'epoch': epoch,
+                                  'batch': i,
+                                  'loss': loss,
                                   'learning_rate': self.optimizer.param_groups[0]['lr']})
-                wb.log(loss_dict, step=log_step)
+                _wb_log(loss_dict, step=log_step)
                 if iter_items % 10 == 0:
                     print(f"epoch: {epoch:02d}, batch: {i:04d}, loss: {loss:.6f}, lr: {self.optimizer.param_groups[0]['lr']:.6f}")
                 
@@ -495,7 +513,7 @@ class TrainerDetr(Trainer):
                 # Base logging
                 print('!!!!!!!!!!!!!!!!!!!!!!!!!!!Epoch: {}, Validation Loss: {}'.format(epoch, valid_loss))
                 valid_loss_dict.update({'epoch': epoch, 'valid_loss': valid_loss, 'best_valid_loss': best_valid_loss})
-                wb.log(valid_loss_dict, step=log_step)
+                _wb_log(valid_loss_dict, step=log_step)
 
                 # prediction for visual reference
                 if self.log_with_visualization:

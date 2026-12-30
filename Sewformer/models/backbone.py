@@ -151,11 +151,12 @@ def build_backbone(args):
     position_embedding = build_position_encoding(args["NN"])
     train_backbone = float(args["trainer"]["lr_backbone"]) > 0
     return_interm_layers = args["NN"]["masks"] 
-    backbone = Backbone(args["NN"]["backbone"], 
+    backbone = Backbone(args["NN"]["backbone"],
                         args["NN"]["in_channel"],
-                        train_backbone, 
-                        return_interm_layers, 
-                        args["NN"]["dilation"])
+                        train_backbone,
+                        return_interm_layers,
+                        args["NN"]["dilation"],
+                        pretrained=bool(args["NN"].get("backbone_pretrained", True)))
     model = Joiner(backbone, position_embedding)
     model.num_channels = backbone.num_channels
     return model

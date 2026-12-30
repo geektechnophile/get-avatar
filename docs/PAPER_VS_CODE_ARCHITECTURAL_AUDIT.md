@@ -1,5 +1,9 @@
 # SewFormer (arXiv:2311.04218v1) vs. Repository — Line-by-Line Architectural Audit
 
+> **Status update:** all Partial/Missing items below have since been
+> implemented — see `docs/PAPER_PARITY_STATUS.md` for the final per-feature
+> status, file mappings, dataset sources, and verification results.
+
 **Subject:** Liu et al., *Towards Garment Sewing Pattern Reconstruction from a
 Single Image* (SIGGRAPH Asia 2023) vs. `sail-sg/sewformer` @ `281202a`
 (current workspace tree, `Sewformer/` + `SewFactory/`).

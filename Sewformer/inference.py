@@ -37,6 +37,8 @@ def get_values_from_args():
     parser.add_argument('--data-root', '-d', type=str, default='', help='Path to real images to be tested')
     parser.add_argument('--test-type', '-t', type=str, default='real', help='choice of evaluation type (sewfactory, deepfashion, real)')
     parser.add_argument('--save-root',  '-o', type=str, default='', help="output path for the predicted sewing pattern")
+    parser.add_argument('--unseen', action='store_true', help='load the unseen (held-out) dataset split root for sewfactory evaluation')
+    parser.add_argument('--no-wandb', action='store_true', help='do not sync the experiment tracker (local inference)')
 
 
     args = parser.parse_args()
@@ -48,8 +50,26 @@ def get_values_from_args():
 
 
 ## ======================== deepfashion ========================
+def _paper_img_size(config):
+    """Training/eval resolution from config (paper: 384); legacy dead
+    img_size=1024 values (>512) map back to 384."""
+    size = int(config.get('dataset', {}).get('img_size', 384) or 384)
+    return 384 if size > 512 else size
+
+
+def _square_pad(ref_img):
+    """Pad to square with white preserving aspect (left, top, right, bottom)."""
+    w, h = ref_img.size
+    max_size = max(w, h)
+    left = (max_size - w) // 2
+    right = max_size - w - left
+    top = (max_size - h) // 2
+    bottom = max_size - h - top
+    return T.Pad(padding=(left, top, right, bottom), fill=255)(ref_img)
+
+
 class DeepFashionDataset(torch.utils.data.Dataset):
-    def __init__(self, deep_fashion_root, resolution=1024):
+    def __init__(self, deep_fashion_root, resolution=384):
         self._target_path = deep_fashion_root
         PIL.Image.init()
         self.resolution = resolution
@@ -62,7 +82,7 @@ class DeepFashionDataset(torch.utils.data.Dataset):
         print(len(self._ref_image_fnames), len(self._ref_image_fnames_has_mask), len(self._ref_image_fnames_has_mask_woman))
         
         self._img_transform = T.Compose([
-            T.Resize((384, 384)),
+            T.Resize((int(resolution), int(resolution))),
             T.ToTensor()
         ])
     
@@ -90,10 +110,7 @@ class DeepFashionDataset(torch.utils.data.Dataset):
         ref_img = ref_img * (ref_img_mask > 0)[:, :, np.newaxis] + (ref_img_mask == 0)[:, :, np.newaxis] * 255
         ref_img = PIL.Image.fromarray(ref_img.astype(np.uint8))
 
-        h, w = ref_img.size 
-        min_size, max_size = min(h, w), max(h, w)
-
-        pad_ref_img = T.Pad(padding=(int((max_size - h) / 2) , int((max_size - w) / 2)), fill=255)(ref_img)
+        pad_ref_img = _square_pad(ref_img)
         img_tensor = self._img_transform(pad_ref_img)
 
         return img_tensor, path[0]
@@ -132,8 +149,9 @@ if __name__ == "__main__":
     system_info = customconfig.Properties('./system.json')
 
     config, args = get_values_from_args()
+    img_size = _paper_img_size(config)
 
-    shape_experiment = ExperimentWrappper(config, system_info['wandb_username'])  # finished experiment
+    shape_experiment = ExperimentWrappper(config, system_info['wandb_username'], no_sync=args.no_wandb)  # finished experiment
     if not shape_experiment.is_finished():
         print('Warning::Evaluating unfinished experiment')
     
@@ -169,7 +187,7 @@ if __name__ == "__main__":
             print(f"end of #{idx}, {fn} ...")
         
     elif args.test_type == "deepfashion":
-        deepfashion_dataset = DeepFashionDataset(deep_fashion_root=args.data_root)
+        deepfashion_dataset = DeepFashionDataset(deep_fashion_root=args.data_root, resolution=img_size)
         pred_save_root = f"{args.save_root}/{config['experiment']['run_name']}" 
         os.makedirs(pred_save_root, exist_ok=True)
         for idx in range(len(deepfashion_dataset)):
