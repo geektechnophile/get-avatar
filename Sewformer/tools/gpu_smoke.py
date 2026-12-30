@@ -103,6 +103,14 @@ def synthetic_check(model, criterion, device, cfg):
     all_ok = _finite("synthetic loss", loss)
     scaler = _make_scaler(device, bool(use_amp and amp_dtype == torch.float16))
     scaler.scale(loss).backward()
+    # Report UNSCALED grad norms: with fp16 GradScaler the raw .grad buffers
+    # carry the dynamic loss scale (initially 65536), which inflates norms
+    # by that factor vs the CPU/disabled-scaler path. A dummy lr=0 optimizer
+    # exists only so scaler.unscale_ has param groups to unscale.
+    _dummy_opt = torch.optim.SGD(model.parameters(), lr=0.0)
+    print("  gradscaler scale={:.1f} (norms below are unscaled)".format(float(scaler.get_scale())))
+    scaler.unscale_(_dummy_opt)
+    del _dummy_opt
 
     n_panel_q = model.num_panel_queries
     q_grad = model.panel_joints_query_embed.weight.grad
@@ -128,8 +136,9 @@ def synthetic_check(model, criterion, device, cfg):
         p.grad = None
     _qp, _qs = checks["panel queries (rows <{})".format(n_panel_q)], checks["pose/SMPL queries (rows >={})".format(n_panel_q)]
     if min(_qp, _qs) < 1e-3:
-        print("  WARN query grad norm < 1e-3 (panel={:.3g} pose={:.3g}); on the GPU run with the "
-              "pretrained backbone expect 1e-3..1e-1 -- recheck backbone_pretrained / lr_backbone".format(_qp, _qs))
+        print("  WARN query grad norm < 1e-3 in this SYNTHETIC objective (panel={:.3g} pose={:.3g}); "
+              "the synthetic sum-of-squares loss dilutes query grads -- judge vanishing on the "
+              "overfit run\'s q_panel/q_pose with the real criterion loss".format(_qp, _qs))
     print("  peak_vram_mb={:.1f}".format(_peak_mb(device)))
     print("SYNTHETIC:", "PASS" if all_ok else "FAIL")
     return all_ok
