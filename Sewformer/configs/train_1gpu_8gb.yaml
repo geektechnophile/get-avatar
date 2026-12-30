@@ -144,7 +144,7 @@ trainer:
   weight_decay: 1e-4
   lr_scheduling: warm_cosine
   warmup_divisor: 8
-  warmup_epochs: 1
+  warmup_epochs: 1            # 1 epoch at B_eff=64 = N_train/64 optimizer steps (trainer counts optimizer steps, not micro-batches); paper warmup was 5 epochs at B=512 = 5*N/512 steps
   lr_drop: 200
   clip_max_norm: 0.1
   early_stopping:

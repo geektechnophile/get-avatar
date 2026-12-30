@@ -55,6 +55,19 @@ def _make_scaler(device, enabled):
     except (AttributeError, TypeError):
         return torch.GradScaler(enabled=enabled)
 
+def _peak_mb(device):
+    return torch.cuda.max_memory_allocated(device) / (1024.0 * 1024.0) if device.type == "cuda" else float("nan")
+
+
+def _query_grad_norms(model):
+    """(panel-query, pose/SMPL-query) grad norms from the shared query embedding."""
+    g = model.panel_joints_query_embed.weight.grad
+    if g is None:
+        return float("nan"), float("nan")
+    n = model.num_panel_queries
+    return float(g[:n].detach().float().norm()), float(g[n:].detach().float().norm())
+
+
 def _finite(name, tensor):
     ok = bool(torch.is_tensor(tensor) and torch.isfinite(tensor).all().item())
     print("  {} finite={} value={}".format(name, ok, float(tensor.detach().float().mean()) if torch.is_tensor(tensor) else tensor))
@@ -69,6 +82,8 @@ def _grad_norm(param):
 
 def synthetic_check(model, criterion, device, cfg):
     print("== [1/2] synthetic 1-batch forward+backward ==")
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
     model.train()
     img_size = int(cfg["dataset"].get("img_size", 384) or 384)
     img_size = 384 if img_size > 512 else img_size
@@ -111,6 +126,11 @@ def synthetic_check(model, criterion, device, cfg):
     all_ok = all_ok and not nan_grads
     for p in model.parameters():
         p.grad = None
+    _qp, _qs = checks["panel queries (rows <{})".format(n_panel_q)], checks["pose/SMPL queries (rows >={})".format(n_panel_q)]
+    if min(_qp, _qs) < 1e-3:
+        print("  WARN query grad norm < 1e-3 (panel={:.3g} pose={:.3g}); on the GPU run with the "
+              "pretrained backbone expect 1e-3..1e-1 -- recheck backbone_pretrained / lr_backbone".format(_qp, _qs))
+    print("  peak_vram_mb={:.1f}".format(_peak_mb(device)))
     print("SYNTHETIC:", "PASS" if all_ok else "FAIL")
     return all_ok
 
@@ -181,8 +201,9 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
             print("  step {} NON-FINITE loss {}".format(step, float(loss)))
             return False
         scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)  # true (unscaled) grad norms; also required before clip
+        _q_panel, _q_pose = _query_grad_norms(model)
         if clip > 0:
-            scaler.unscale_(optimizer)
             grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), clip).item())
         else:
             grad_norm = float("inf")
@@ -196,14 +217,17 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
             "L_stitch": float(loss_dict.get("stitch_ce_loss", torch.tensor(float("nan")))),
             "L_SMPL": float(loss_dict.get("smpl_joint_loss", torch.tensor(float("nan")))),
             "grad_norm": grad_norm,
+            "q_panel_grad": _q_panel,
+            "q_pose_grad": _q_pose,
             "peak_vram_mb": _vram_mb(),
         }
         history.append(vals)
         if step in (0, 1, 2, steps // 2, steps - 1) or (step + 1) % 25 == 0:
             print("  step {:4d} L_total={:.4f} L_shape={:.4f} L_loop={:.4f} L_RT={:.4f} "
-                  "L_stitch={:.4f} L_SMPL={:.4f} grad_norm={:.4f} peak_vram_mb={:.1f}".format(
+                  "L_stitch={:.4f} L_SMPL={:.4f} grad_norm={:.4f} q_panel={:.3g} q_pose={:.3g} peak_vram_mb={:.1f}".format(
                       step, vals["L_total"], vals["L_shape"], vals["L_loop"], vals["L_RT"],
-                      vals["L_stitch"], vals["L_SMPL"], vals["grad_norm"], vals["peak_vram_mb"]))
+                      vals["L_stitch"], vals["L_SMPL"], vals["grad_norm"], vals["q_panel_grad"],
+                      vals["q_pose_grad"], vals["peak_vram_mb"]))
     first = sum(h["L_total"] for h in history[:10]) / min(10, len(history))
     last = sum(h["L_total"] for h in history[-10:]) / min(10, len(history))
     print("  first10_mean={:.4f} last10_mean={:.4f} peak_vram_mb={:.1f}".format(first, last, _vram_mb()))
@@ -217,7 +241,10 @@ def main(argv=None):
     ap.add_argument("--config", default="configs/train_1gpu_8gb.yaml")
     ap.add_argument("--steps", type=int, default=200)
     ap.add_argument("--batch", type=int, default=4)
-    ap.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--device", default=None,
+                    help="default: cuda:0 when CUDA is available; CPU only with --allow-cpu (no silent fallback)")
+    ap.add_argument("--allow-cpu", action="store_true",
+                    help="permit CPU execution when CUDA is unavailable (CI/sandbox smoke only)")
     ap.add_argument("--synthetic-only", action="store_true")
     ap.add_argument("--overfit-only", action="store_true")
     ap.add_argument("--datasets-path", default=None)
@@ -227,7 +254,19 @@ def main(argv=None):
     cfg_path = args.config if os.path.isabs(args.config) else os.path.join(SEW_ROOT, args.config)
     with open(cfg_path) as f:
         cfg = yaml.safe_load(f)
+    if args.device is None:
+        if torch.cuda.is_available():
+            args.device = "cuda:0"
+        elif args.allow_cpu:
+            args.device = "cpu"
+        else:
+            print("GPU_SMOKE: FAIL-setup -- CUDA not available and --allow-cpu not passed; "
+                  "refusing silent CPU fallback (pass --allow-cpu for a CPU smoke run)")
+            return 2
     device = torch.device(args.device)
+    if device.type == "cuda" and not torch.cuda.is_available():
+        print("GPU_SMOKE: FAIL-setup -- requested {} but CUDA is unavailable".format(device))
+        return 2
     print("device={} cuda_available={} config={}".format(device, torch.cuda.is_available(), cfg_path))
     if device.type == "cuda":
         print("  GPU: {}".format(torch.cuda.get_device_name(device)))

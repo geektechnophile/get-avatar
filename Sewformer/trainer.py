@@ -3,6 +3,7 @@ from pathlib import Path
 import time
 import traceback
 import shutil
+import math
 import os
 
 
@@ -380,6 +381,10 @@ class TrainerDetr(Trainer):
                                                                            eta_min=0,
                                                                            last_epoch=-1)
             self.scheduler = GradualWarmupScheduler(self.optimizer, multiplier=_divisor, total_epoch=_warm_epochs * steps_per_epoch, after_scheduler=consine_scheduler)
+            print('TrainerDetr::warm_cosine warmup_optimizer_steps={} ({} epochs) '
+                  'cosine_T_max_optimizer_steps={} total_epochs={} steps_per_epoch_opt={}'.format(
+                      _warm_epochs * steps_per_epoch, _warm_epochs,
+                      self.setup["epochs"] * steps_per_epoch, self.setup["epochs"], steps_per_epoch))
 
         else:
             self.scheduler = None 
@@ -417,7 +422,17 @@ class TrainerDetr(Trainer):
             self.device = 'cpu' if len(self.device) == 0 else self.device[0]
         
         self._add_optimizer(model_without_ddp)
-        self._add_scheduler(len(self.datawraper.loaders.train))
+        # Scheduler.step() fires once per OPTIMIZER step (after the grad-accum
+        # window), so steps_per_epoch must count optimizer steps, not
+        # micro-batches: len(loader) is micro-batches/epoch. Passing the raw
+        # loader length stretched warmup/cosine horizons by grad_accum_steps
+        # (16x on the 1-GPU recipe: warmup 1 epoch would have run 4 epochs).
+        _loader_len = len(self.datawraper.loaders.train)
+        _accum_now = max(1, int(self.setup.get("grad_accum_steps", 1)))
+        _opt_steps = math.ceil(_loader_len / _accum_now)
+        print('TrainerDetr::scheduler accounting micro_batches/epoch={} grad_accum={} '
+              'optimizer_steps/epoch={}'.format(_loader_len, _accum_now, _opt_steps))
+        self._add_scheduler(_opt_steps)
         self.es_tracking = []  # early stopping init
         start_epoch = self._start_experiment(model, config)
         print('{}::NN training Using device: {}'.format(self.__class__.__name__, self.device))

@@ -100,6 +100,12 @@ def main():
     check('gpu_smoke logs peak VRAM + all loss components',
           'max_memory_allocated' in smoke and 'L_shape' in smoke and 'L_SMPL' in smoke)
 
+    check('scheduler counts optimizer steps (ceil(micro/accum))',
+          '_opt_steps = math.ceil(_loader_len / _accum_now)' in trainer
+          and 'warmup_optimizer_steps=' in trainer)
+    check('gpu_smoke: no silent CPU fallback + query grad norms',
+          '--allow-cpu' in smoke and '_query_grad_norms' in smoke and 'q_panel' in smoke)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
