@@ -154,6 +154,17 @@ def _suggest_dataset_roots(limit=8):
                  "/mnt/d/hf-dataset", "/mnt/d"):  # WSL: dataset processed on Windows D: drive
         if cand and os.path.isdir(cand) and cand not in roots:
             roots.append(cand)
+    # also scan immediate subdirectories as roots (tarball top-level folder)
+    _extra = []
+    for _r in roots:
+        try:
+            for _n in sorted(os.listdir(_r))[:50]:
+                _sub = os.path.join(_r, _n)
+                if os.path.isdir(_sub):
+                    _extra.append(_sub)
+        except OSError:
+            pass
+    roots = roots + [r for r in _extra if r not in roots]
     hits = []
     for root in roots:
         try:
