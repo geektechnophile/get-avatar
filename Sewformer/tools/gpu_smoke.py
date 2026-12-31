@@ -150,7 +150,8 @@ def _suggest_dataset_roots(limit=8):
     static/spec_config.json, or spec_config.json directly."""
     roots = []
     for cand in (os.path.dirname(_REPO_ROOT), _REPO_ROOT, os.path.expanduser("~/ai-space"),
-                 os.path.dirname(SEW_ROOT), os.getcwd()):
+                 os.path.dirname(SEW_ROOT), os.getcwd(),
+                 "/mnt/d/hf-dataset", "/mnt/d"):  # WSL: dataset processed on Windows D: drive
         if cand and os.path.isdir(cand) and cand not in roots:
             roots.append(cand)
     hits = []
