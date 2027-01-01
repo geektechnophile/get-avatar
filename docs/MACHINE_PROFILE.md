@@ -66,8 +66,9 @@ python3 train.py -c configs/train_1gpu_8gb.yaml   # full scaled run
   AdamW lr 3.5e-5 / backbone 3.5e-6, warmup 1 epoch in *optimizer*
   steps (`ceil(micro_batches/16)`).
 - **Testing gates:** synthetic batch-1 peak VRAM 734 MB (measured);
-  overfit batch-4 must stay ≲7,800 MB with all five losses decreasing
-  and healthy `q_panel/q_pose` grad norms.
+  overfit batch-4 PASS 2026-12-30 — measured peak 2428 MB (gate was
+  ≲7,800 MB), all five losses decreasing, healthy finite
+  `q_panel/q_pose` grad norms at `scale=32`.
 - **Deployment:** inference batch-1 at 384² fits in a fraction of
   8 GB; checkpoints live on the internal SSD; external SSD is a data
   store only. Any ONNX/TensorRT/fp16 inference optimization is sized
@@ -83,7 +84,7 @@ python3 train.py -c configs/train_1gpu_8gb.yaml   # full scaled run
 | 3 | RT + Bézier edge heads (§4.1.2) | output shapes correct |
 | 4 | Eq. (2) losses: shape/loop/RT/stitch/SMPL (§4.2) | overfit: 5 terms decrease |
 | 5 | Stitch decode + garment grouping (§4.1.3) | stitch P/R/F1 on validation |
-| 6 | Training recipe 384²/AdamW/AMP/accum (§5.1) | full 1-GPU run logs; VRAM ≤ ~7.8 GB |
+| 6 | Training recipe 384²/AdamW/AMP/accum (§5.1) | full 1-GPU run logs; VRAM ≤ ~7.8 GB — **overfit gate PASS 2026-12-30** (below); full-run gate pending |
 | 7 | Inference export + reproduction (§5.4) | pattern JSON + `sim_qa` clean |
 | 8 | Table 2 evaluation + baselines (§5.2, §5.5) | metrics in paper ranges |
 | 9 | Ablations (§5.3) | 4 ablation configs run unchanged |
@@ -102,12 +103,16 @@ tests + compile; "GPU gate" = must run on the RTX 4070 target.
 | 3 RT/Bézier heads | output shapes via smoke tests | overfit log shape/loss sanity |
 | 4 Eq. (2) losses | fp32 wrapper, `triu offset 1`, B(0.5) — verify_audit_patches 28/28 | overfit: L_shape/L_loop/L_RT/L_stitch/L_SMPL all decrease |
 | 5 Stitch decode/grouping | single `greedy_stitch_decode` shared by dataset + criterion; pure tests 32/32 | validation stitch F1 |
-| 6 Training recipe | configs assert B=512 paper / B=64 1-GPU (lr 3.5e-5, accum 16, AMP fp16); scheduler counts optimizer steps | full run peak VRAM ≲7,800 MB |
+| 6 Training recipe | configs assert B=512 paper / B=64 1-GPU (lr 3.5e-5, accum 16, AMP fp16); scheduler counts optimizer steps | **overfit PASS on RTX 4070 Laptop (2026-12-30)**: 200 steps on one real batch of 4 — `first10_mean=674.8 → last10_mean=160.3`, `L_RT 70.1→6.2`, `L_shape 42.2→8.4` (step 199), `L_SMPL≈0.076`, scaler `scale=32` held with `nonfinite_grad_steps=0`, peak VRAM 2428.2 MB, scan 13,707 folders / 657,841 datapoints in 315.2s. Full-run VRAM ≲7,800 MB gate still pending |
 | 7 Inference/export | `--unseen` + `--no-wandb` defined (inference.py:40-41); render/reproduce tools tested | export + sim_qa on target predictions |
 | 8 Table 2 metrics | PanelVertsL2/UniversalL2/numbers accuracy + direct P/R/F1 (pure-tested) | validation vs Table 2 ranges; baselines in own envs |
 | 9 Ablations | 4 configs parse; one_level/plain-shape switches verified | each ablation trains unchanged |
 | 10 Texture/study | texture_synthesis compiles; diffusers UNet2DModel path present | DensePose + licensed textiles + human subjects |
 
 Test suite: `tests/test_paper_parity_pure.py` 32/32, `tests/verify_audit_patches.py`
-28/28, repo-wide `py_compile` clean. Next target-machine gate is Stage 6:
-`gpu_smoke.py --overfit-only --steps 200` with the `/mnt/d/hf-dataset` roots.
+42/42, repo-wide `py_compile` clean. Stage 6 overfit gate PASSED on the target
+machine 2026-12-30 (see Stage 6 row above; scaler init_scale comes from config
+`amp_init_scale: 32.0` — the 65536 default overflowed fp16 at loss ~1100).
+Next target-machine gate: full 1-GPU training run
+(`train.py -c configs/train_1gpu_8gb.yaml --no-wandb`, after setting the two
+paths in `Sewformer/system.json`), then Stage 7 inference export.
