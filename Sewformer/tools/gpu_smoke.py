@@ -24,6 +24,7 @@ import argparse
 import json
 import contextlib
 import os
+import time
 import sys
 
 import torch
@@ -328,6 +329,59 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
     return ok
 
 
+def benchmark_check(model, device, cfg, steps, batch_n):
+    """Throughput of synthetic-objective fwd/bwd (no data loading, no GT loss).
+
+    Median ms/step over `steps` steps (1 warmup step first, excluded from
+    timing) at the config batch size / AMP dtype. Use --steps 50 for a
+    stable read; compare float16 vs bfloat16 by flipping amp_dtype."""
+    print("== benchmark: synthetic fwd/bwd throughput ==")
+    if device.type == "cuda":
+        torch.cuda.reset_peak_memory_stats(device)
+    model.train()
+    img_size = int(cfg["dataset"].get("img_size", 384) or 384)
+    img_size = 384 if img_size > 512 else img_size
+    amp_dtype = torch.float16 if str(cfg["trainer"].get("amp_dtype", "float16")).lower() in ("float16", "fp16") else torch.bfloat16
+    use_amp = device.type == "cuda" and bool(cfg["trainer"].get("amp", True))
+    scaler = _make_scaler(device, bool(use_amp and amp_dtype == torch.float16), init_scale=_cfg_init_scale(cfg))
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
+    x = torch.rand(batch_n, 3, img_size, img_size, device=device)
+    ctx = torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp) \
+        if device.type in ("cuda", "cpu") else contextlib.nullcontext()
+
+    def _step():
+        opt.zero_grad(set_to_none=True)
+        with ctx:
+            out = model(x, return_stitches=False)
+            loss = (out["outlines"].float() ** 2).mean() + (out["rotations"].float() ** 2).mean() \
+                + (out["translations"].float() ** 2).mean() + (out["smpl_joints"].float() ** 2).mean() \
+                + (out["edge_cls"].float() ** 2).mean() + (out["edge_similarity"].float() ** 2).mean()
+        scaler.scale(loss).backward()
+        scaler.step(opt)
+        scaler.update()
+        return float(loss.detach())
+
+    ok = _finite("benchmark loss", torch.tensor(_step()))
+    times = []
+    for _ in range(max(1, int(steps))):
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        _t0 = time.perf_counter()
+        _step()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        times.append(time.perf_counter() - _t0)
+    times.sort()
+    med = times[len(times) // 2]
+    print("  steps={} batch={} img={} dtype={} scaler_enabled={} median={:.1f}ms/step mean={:.1f}ms/step".format(
+        len(times), batch_n, img_size, amp_dtype,
+        bool(use_amp and amp_dtype == torch.float16),
+        med * 1e3, (sum(times) / len(times)) * 1e3))
+    print("  peak_vram_mb={:.1f}".format(_peak_mb(device)))
+    print("BENCHMARK:", "PASS" if ok else "FAIL")
+    return ok
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--config", default="configs/train_1gpu_8gb.yaml")
@@ -339,6 +393,8 @@ def main(argv=None):
                     help="permit CPU execution when CUDA is unavailable (CI/sandbox smoke only)")
     ap.add_argument("--synthetic-only", action="store_true")
     ap.add_argument("--overfit-only", action="store_true")
+    ap.add_argument("--benchmark", action="store_true",
+                    help="time synthetic fwd/bwd steps (--steps/--batch); no data loading or GT loss")
     ap.add_argument("--datasets-path", default=None)
     ap.add_argument("--sim-root", default=None)
     args = ap.parse_args(argv)
@@ -365,6 +421,13 @@ def main(argv=None):
         torch.cuda.reset_peak_memory_stats(device)
 
     ok = True
+    if args.benchmark:
+        model, criterion = models.build_model(cfg)
+        model.to(device)
+        criterion.to(device)
+        ok = benchmark_check(model, device, cfg, args.steps, args.batch) and ok
+        print("GPU_SMOKE:", "PASS" if ok else "FAIL")
+        return 0 if ok else 1
     if not args.overfit_only:
         model, criterion = models.build_model(cfg)
         model.to(device)

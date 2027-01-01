@@ -107,6 +107,23 @@ class RealisticDatasetDetrWrapper(object):
             self.batch_size = batch_size
         if self.batch_size is None:
             raise RuntimeError('RealisticDatasetDetrWrapper:Error:cannot create loaders: batch_size is not set')
+        # Configurable loader performance knobs (Milestone 1), read from the
+        # dataset config section. Defaults preserve historical behaviour
+        # (12 workers, pin_memory on train paths); persistent_workers and
+        # prefetch_factor are passed only when num_workers > 0. The custom
+        # collate_fn (6eace31) is used for every loader below, unchanged.
+        _lcfg = getattr(self.dataset, "config", {}) or {}
+        _num_workers = int(_lcfg.get("num_workers", 12))
+        _pin_memory = bool(_lcfg.get("pin_memory", True))
+        _persistent = bool(_lcfg.get("persistent_workers", False)) and _num_workers > 0
+        _prefetch = _lcfg.get("prefetch_factor", 2 if _num_workers > 0 else None)
+        _kw = dict(num_workers=_num_workers, pin_memory=_pin_memory,
+                   persistent_workers=_persistent)
+        if _num_workers > 0 and _prefetch is not None:
+            _kw["prefetch_factor"] = int(_prefetch)
+        print('{}::loaders num_workers={} pin_memory={} persistent_workers={} prefetch_factor={}'.format(
+            self.__class__.__name__, _num_workers, _pin_memory, _persistent,
+            _kw.get("prefetch_factor")))
         
         if multiprocess:
             full_sampler = torch.utils.data.distributed.DistributedSampler(self.dataset)
@@ -125,20 +142,18 @@ class RealisticDatasetDetrWrapper(object):
                 train_sampler = torch.utils.data.distributed.DistributedSampler(self.training, drop_last=True)
                 self.loaders.train = DataLoader(self.training, self.batch_size, 
                                                 shuffle=False,
-                                                pin_memory=True,
-                                                num_workers=12,
+                                                **_kw,
                                                 collate_fn=collate_fn,
                                                 sampler=train_sampler)
             else:
                 print("No Multiprocess")
                 self.loaders.train = DataLoader(self.training, self.batch_size, 
                                                 collate_fn=collate_fn, 
-                                                num_workers=12, 
-                                                pin_memory=True,
+                                                **_kw,
                                                 shuffle=shuffle_train)
 
-            self.loaders.validation = DataLoader(self.validation, self.batch_size, collate_fn=collate_fn, num_workers=12)
-            self.loaders.test = DataLoader(self.test, self.batch_size, collate_fn=collate_fn, num_workers=12)
+            self.loaders.validation = DataLoader(self.validation, self.batch_size, collate_fn=collate_fn, **_kw)
+            self.loaders.test = DataLoader(self.test, self.batch_size, collate_fn=collate_fn, **_kw)
         return self.loaders.train, self.loaders.validation, self.loaders.test
 
     def _loaders_dict(self, subsets_dict, batch_size, shuffle=False):

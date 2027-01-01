@@ -5,6 +5,7 @@ import traceback
 import shutil
 import math
 import os
+import random
 
 
 import torch
@@ -16,6 +17,74 @@ import data
 from data.transforms import denormalize_img_transforms
 # from data.transforms import make_image_augments
 from warm_cosine_scheduler import GradualWarmupScheduler
+
+
+def _collect_rng_state():
+    """Snapshot every RNG stream that influences training (data order via
+    DataLoader shuffling in-process, dropout masks, any augmentation RNG):
+    python `random`, torch CPU, torch CUDA (all devices), numpy legacy."""
+    state = {
+        'python': random.getstate(),
+        'torch': torch.get_rng_state(),
+        'torch_cuda': torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+    }
+    try:
+        import numpy as _np
+        state['numpy'] = _np.random.get_state()
+    except Exception:
+        state['numpy'] = None
+    return state
+
+
+def _restore_rng_state(state):
+    """Restore RNG streams saved by _collect_rng_state (best-effort per
+    stream: a stream unavailable on this machine never blocks resume)."""
+    if not state:
+        return
+    try:
+        if state.get('python') is not None:
+            random.setstate(state['python'])
+    except Exception:
+        pass
+    try:
+        if state.get('torch') is not None:
+            torch.set_rng_state(state['torch'])
+    except Exception:
+        pass
+    try:
+        if state.get('torch_cuda') is not None and torch.cuda.is_available():
+            torch.cuda.set_rng_state_all(state['torch_cuda'])
+    except Exception:
+        pass
+    try:
+        if state.get('numpy') is not None:
+            import numpy as _np
+            _np.random.set_state(state['numpy'])
+    except Exception:
+        pass
+
+
+def _build_resume_checkpoint(model, optimizer, scheduler, scaler, scaler_enabled,
+                             epoch, batch, optimizer_step, log_step=0):
+    """Full-state resume dict for checkpoints/last_checkpoint.pt.
+
+    Keys match the NN.pre-trained restore path in _start_experiment
+    (model/optimizer/scheduler state dicts + epoch) plus Milestone-1
+    additions: GradScaler state (fp16 only; None under bf16/fp32),
+    RNG snapshot, and step counters. `epoch` must already be stored as
+    (current_epoch - 1) by the caller so resume restarts the CURRENT
+    epoch with restored weights/optimizer/scheduler."""
+    return {
+        'model_state_dict': model.state_dict(),
+        'optimizer_state_dict': optimizer.state_dict(),
+        'scheduler_state_dict': scheduler.state_dict() if scheduler is not None else None,
+        'scaler_state_dict': scaler.state_dict() if (scaler is not None and scaler_enabled) else None,
+        'rng_state': _collect_rng_state(),
+        'epoch': epoch,
+        'batch': batch,
+        'optimizer_step': optimizer_step,
+        'log_step': log_step,
+    }
 
 
 def _wb_log(data, step=None):
@@ -170,12 +239,27 @@ class Trainer():
                 print('{}::Warning::Resuming run on different device. Was {}, now using {}'.format(
                     self.__class__.__name__, wb.config.trainer['devices'][0], self.device))
         elif config is not None and config["NN"]["pre-trained"] is not None:
-            checkpoint = torch.load(config["NN"]["pre-trained"], map_location="cpu")
+            # weights_only=False: our own checkpoint carries RNG state (numpy
+            # arrays) which the weights-only unpickler rejects; file is local/trusted.
+            checkpoint = torch.load(config["NN"]["pre-trained"], map_location="cpu", weights_only=False)
             # checkpoint loaded correctly
             model.load_state_dict(checkpoint['model_state_dict'])
             self.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
             if self.scheduler is not None:
                 self.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])  # https://discuss.pytorch.org/t/how-to-save-and-load-lr-scheduler-stats-in-pytorch/20208
+
+            # Full-state resume (Milestone 1): restore RNG streams now;
+            # stash scaler + step counters for _fit_loop_without_matcher
+            # (the GradScaler object is created there). .get() keeps
+            # pre-RNG checkpoints (older format) loadable.
+            if checkpoint.get('rng_state') is not None:
+                _restore_rng_state(checkpoint['rng_state'])
+            self._resume_scaler_state = checkpoint.get('scaler_state_dict')
+            self._resume_opt_step = int(checkpoint.get('optimizer_step', 0) or 0)
+            self._resume_log_step = int(checkpoint.get('log_step', 0) or 0)
+            print('{}::Full-state resume: optimizer_step={} rng_restored={}'.format(
+                self.__class__.__name__, self._resume_opt_step,
+                checkpoint.get('rng_state') is not None))
 
             # new epoch id
             start_epoch = checkpoint['epoch'] + 1
@@ -386,9 +470,12 @@ class TrainerDetr(Trainer):
                                                                            last_epoch=-1)
             self.scheduler = GradualWarmupScheduler(self.optimizer, multiplier=_divisor, total_epoch=_warm_epochs * steps_per_epoch, after_scheduler=consine_scheduler)
             print('TrainerDetr::warm_cosine warmup_optimizer_steps={} ({} epochs) '
-                  'cosine_T_max_optimizer_steps={} total_epochs={} steps_per_epoch_opt={}'.format(
+                  'cosine_T_max_optimizer_steps={} total_epochs={} steps_per_epoch_opt={} '
+                  'total_opt_steps={} scheduler_horizon_steps={}'.format(
                       _warm_epochs * steps_per_epoch, _warm_epochs,
-                      self.setup["epochs"] * steps_per_epoch, self.setup["epochs"], steps_per_epoch))
+                      self.setup["epochs"] * steps_per_epoch, self.setup["epochs"], steps_per_epoch,
+                      self.setup["epochs"] * steps_per_epoch,
+                      (_warm_epochs + self.setup["epochs"]) * steps_per_epoch))
 
         else:
             self.scheduler = None 
@@ -434,8 +521,14 @@ class TrainerDetr(Trainer):
         _loader_len = len(self.datawraper.loaders.train)
         _accum_now = max(1, int(self.setup.get("grad_accum_steps", 1)))
         _opt_steps = math.ceil(_loader_len / _accum_now)
-        print('TrainerDetr::scheduler accounting micro_batches/epoch={} grad_accum={} '
-              'optimizer_steps/epoch={}'.format(_loader_len, _accum_now, _opt_steps))
+        try:
+            _n_train = len(self.datawraper.loaders.train.dataset)
+        except Exception:
+            _n_train = -1
+        print('TrainerDetr::scheduler accounting N_train={} len(train_loader)={} grad_accum={} '
+              'optimizer_steps/epoch={} total_opt_steps={}'.format(
+                  _n_train, _loader_len, _accum_now, _opt_steps,
+                  _opt_steps * int(self.setup.get('epochs', 0))))
         self._add_scheduler(_opt_steps)
         self.es_tracking = []  # early stopping init
         start_epoch = self._start_experiment(model, config)
@@ -458,6 +551,9 @@ class TrainerDetr(Trainer):
 
         # self.setup["dry_run"] = True
         log_step = (wb.run.step - 1) if wb.run is not None else 0
+        _resume_log = int(getattr(self, '_resume_log_step', 0) or 0)
+        if _resume_log:
+            log_step = _resume_log
         return_stitches = self.setup["return_stitches"]
 
         # AMP + gradient accumulation (trainer.amp / amp_dtype /
@@ -483,10 +579,18 @@ class TrainerDetr(Trainer):
             _scaler = torch.amp.GradScaler(device_type='cuda', init_scale=_amp_init_scale, enabled=_scaler_enabled)
         except (AttributeError, TypeError):
             _scaler = torch.GradScaler(init_scale=_amp_init_scale, enabled=_scaler_enabled)
+        _resume_scaler = getattr(self, '_resume_scaler_state', None)
+        if _resume_scaler is not None and _scaler_enabled:
+            try:
+                _scaler.load_state_dict(_resume_scaler)
+                print('TrainerDetr::GradScaler state restored from resume checkpoint (scale={})'.format(_scaler.get_scale()))
+            except Exception:
+                traceback.print_exc()
+                print('TrainerDetr::Warning::could not restore GradScaler state (continuing at init scale)')
         _device_type = 'cuda' if torch.cuda.is_available() else 'cpu'
-        print('TrainerDetr::AMP enabled={} dtype={} init_scale={} grad_accum_steps={} '
+        print('TrainerDetr::AMP enabled={} dtype={} init_scale={} scaler_enabled={} grad_accum_steps={} '
               'micro_batch={} effective_batch_per_process={}'.format(
-                  _amp_enabled, _amp_dtype, _amp_init_scale, _accum,
+                  _amp_enabled, _amp_dtype, _amp_init_scale, _scaler_enabled, _accum,
                   self.setup.get('batch_size'), int(self.setup.get('batch_size', 0)) * _accum))
 
         if (self.setup["multiprocess"] and self.device == 0) or not self.setup["multiprocess"]:
@@ -503,7 +607,7 @@ class TrainerDetr(Trainer):
         # with restored weights/optimizer/scheduler (scheduler horizon is
         # then off by <1 epoch of steps taken -- negligible over 6 epochs).
         _ckpt_every = int(self.setup.get("local_checkpoint_every_opt_steps", 0) or 0)
-        _opt_done = 0
+        _opt_done = int(getattr(self, '_resume_opt_step', 0) or 0)  # restored on full-state resume, else 0
         for epoch in range(start_epoch, int(self.setup["epochs"])):
             model.train()
             criterion.train()
@@ -549,15 +653,10 @@ class TrainerDetr(Trainer):
                             os.makedirs("checkpoints", exist_ok=True)
                             _cktmp = os.path.join("checkpoints", "last_checkpoint.tmp.pt")
                             _ckpath = os.path.join("checkpoints", "last_checkpoint.pt")
-                            torch.save({
-                                'model_state_dict': model.state_dict(),
-                                'optimizer_state_dict': self.optimizer.state_dict(),
-                                'scheduler_state_dict': self.scheduler.state_dict() if self.scheduler is not None else None,
-                                'scaler_state_dict': _scaler.state_dict() if _scaler_enabled else None,
-                                'epoch': epoch - 1,
-                                'batch': i,
-                                'optimizer_step': _opt_done,
-                            }, _cktmp)
+                            _ck = _build_resume_checkpoint(model, self.optimizer, self.scheduler,
+                                                           _scaler, _scaler_enabled,
+                                                           epoch - 1, i, _opt_done, log_step)
+                            torch.save(_ck, _cktmp)
                             os.replace(_cktmp, _ckpath)
                             print('TrainerDetr::local checkpoint saved (optimizer step {}, epoch {}, batch {}) -> {}'.format(_opt_done, epoch, i, _ckpath))
                         except Exception:

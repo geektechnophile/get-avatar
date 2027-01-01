@@ -94,7 +94,7 @@ def load_config_values():
         tr, ds, sp = cfg["trainer"], cfg["dataset"], cfg["data_split"]
         vals = {
             "batch_size": tr["batch_size"], "grad_accum_steps": tr["grad_accum_steps"],
-            "amp_init_scale": tr.get("amp_init_scale"), "lr": tr.get("lr"),
+            "amp_init_scale": tr.get("amp_init_scale"), "amp_dtype": tr.get("amp_dtype"), "lr": tr.get("lr"),
             "lr_backbone": tr.get("lr_backbone"), "epochs": tr.get("epochs"),
             "split_type": sp.get("type"), "valid_per_type": sp.get("valid_per_type"),
             "test_per_type": sp.get("test_per_type"),
@@ -114,6 +114,7 @@ def load_config_values():
             "batch_size": grab(r"batch_size:\s*(\d+)", int),
             "grad_accum_steps": grab(r"grad_accum_steps:\s*(\d+)", int),
             "amp_init_scale": grab(r"amp_init_scale:\s*([\d.]+)", float),
+            "amp_dtype": grab(r"amp_dtype:\s*(\S+)"),
             "lr": grab(r"lr:\s*([\d.eE+-]+)"),
             "lr_backbone": grab(r"lr_backbone:\s*([\d.eE+-]+)"),
             "epochs": grab(r"epochs:\s*(\d+)", int),
@@ -138,6 +139,9 @@ def check_config(datapoints):
     eq("batch_size", v["batch_size"], 4)
     eq("grad_accum_steps", v["grad_accum_steps"], 16)
     eq("amp_init_scale", v["amp_init_scale"], 32.0)
+    _ad = str(v.get("amp_dtype") or "").lower()
+    report("PASS" if _ad in ("bfloat16", "bf16") else "FAIL",
+           "config amp_dtype == bfloat16 (GradScaler gated off)", "got %r" % v.get("amp_dtype"))
     eq("split_type", v["split_type"], "group_disjoint")
     panel = v["panel_classification"]
     panel_ok = bool(panel) and (SEW / panel).is_file()
@@ -352,6 +356,22 @@ def check_static_patterns():
                and "os.replace(_cktmp, _ckpath)" in trn_src)
     report("PASS" if ckpt_ok else "FAIL",
            "periodic local checkpoints wired (atomic save, resume-compatible format)")
+    rng_ok = ("_collect_rng_state" in trn_src
+              and "_restore_rng_state(checkpoint['rng_state'])" in trn_src
+              and "'rng_state': _collect_rng_state()" in trn_src)
+    report("PASS" if rng_ok else "FAIL",
+           "full-state resume: RNG saved + restored (Milestone 1)")
+    sched_ok = ("total_opt_steps={}" in trn_src and "N_train={}" in trn_src
+                and "len(train_loader)" in trn_src)
+    report("PASS" if sched_ok else "FAIL",
+           "scheduler startup prints N_train/len(loader)/accum/total_opt_steps")
+    scaler_gate = "(_amp_enabled and _amp_dtype == torch.float16)" in trn_src
+    report("PASS" if scaler_gate else "FAIL",
+           "GradScaler enabled for fp16 only (bf16-safe)")
+    lw_ok = ("_kw" in wrapper_src and "persistent_workers" in wrapper_src
+             and "prefetch_factor" in wrapper_src)
+    report("PASS" if lw_ok else "FAIL",
+           "DataLoader kwargs configurable (workers/pin/persistent/prefetch)")
     tr_src = read("Sewformer/data/transforms.py")
     copies = "torch.tensor(value)" in tr_src and "torch.from_numpy(value)" not in tr_src
     report("PASS" if copies else "FAIL",

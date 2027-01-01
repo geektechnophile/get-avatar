@@ -211,6 +211,24 @@ def main():
     check('1-GPU config enables local checkpoints every 250 opt steps',
           'local_checkpoint_every_opt_steps: 250' in read('Sewformer/configs/train_1gpu_8gb.yaml'))
 
+    # ==== Milestone 1: bf16 + full-state resume + loader knobs ====
+    check('config amp_dtype is bfloat16',
+          'amp_dtype: bfloat16' in read('Sewformer/configs/train_1gpu_8gb.yaml'))
+    check('GradScaler gated to fp16 only',
+          '(_amp_enabled and _amp_dtype == torch.float16)' in read('Sewformer/trainer.py'))
+    check('resume checkpoint builder saves RNG state',
+          "'rng_state': _collect_rng_state()" in read('Sewformer/trainer.py'))
+    check('resume restores RNG state',
+          "_restore_rng_state(checkpoint['rng_state'])" in read('Sewformer/trainer.py'))
+    check('scheduler startup prints total_opt_steps',
+          'total_opt_steps={}' in read('Sewformer/trainer.py'))
+    check('loaders use configurable kwargs (persistent/prefetch)',
+          'persistent_workers' in read('Sewformer/data/wrapper.py')
+          and 'prefetch_factor' in read('Sewformer/data/wrapper.py'))
+    check('resume continuity test exists',
+          os.path.isfile(os.path.join(ROOT, 'tests', 'test_resume_continuity.py')))
+    check('gpu_smoke benchmark flag', '--benchmark' in read('Sewformer/tools/gpu_smoke.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

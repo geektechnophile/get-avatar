@@ -114,6 +114,15 @@ Test suite: `tests/test_paper_parity_pure.py` 32/32, `tests/verify_audit_patches
 54/54, repo-wide `py_compile` clean. Stage 6 overfit gate PASSED on the target
 machine 2026-12-30 (see Stage 6 row above; scaler init_scale comes from config
 `amp_init_scale: 32.0` — the 65536 default overflowed fp16 at loss ~1100).
-Next target-machine gate: full 1-GPU training run
+Milestone 1 implemented (throughput/bf16/resume): full-state periodic
+checkpoints (model/optimizer/scheduler/GradScaler-fp16-only/RNG, atomic;
+resume via `NN.pre-trained` restores RNG + counters without resetting AdamW
+moments or restarting LR warmup; exact-continuity unit test
+`tests/test_resume_continuity.py`), scheduler startup prints
+N_train/len(train_loader)/grad_accum/total_opt_steps, AMP switched to
+bfloat16 (GradScaler gated off — re-gate with the gpu_smoke overfit plus
+`--benchmark` before the long run), configurable DataLoader knobs
+(num_workers=4/pin_memory/persistent_workers/prefetch_factor=2 in the
+1-GPU config; custom collate unchanged). Next target-machine gate: full 1-GPU training run
 (`train.py -c configs/train_1gpu_8gb.yaml --no-wandb`, after setting the two
 paths in `Sewformer/system.json`), then Stage 7 inference export.

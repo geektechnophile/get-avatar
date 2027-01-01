@@ -22,6 +22,12 @@ dataset:
   img_size: 384
   augment: true
   augment_color: false
+  # DataLoader performance knobs (data/wrapper.new_loaders reads these;
+  # persistent_workers/prefetch_factor apply only when num_workers > 0).
+  num_workers: 4
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2
   panel_classification: ./assets/data_configs/panel_classes_condenced.json
   filter_by_params: ./assets/data_configs/param_filter.json
   standardize:
@@ -136,14 +142,15 @@ trainer:
   grad_accum_steps: 16        # effective batch = 4 * 16 = 64 (single GPU)
   local_checkpoint_every_opt_steps: 250  # atomic checkpoints/last_checkpoint.pt (resume via NN.pre-trained)
   amp: true
-  amp_dtype: float16
-  amp_init_scale: 32.0         # NOT the 65536 default: real loss ~1100 makes
-                               # scaled fp16 activation grads overflow (inf).
-                               # Measured on RTX 4070 overfit: 65536 wastes 10
-                               # steps halving to 64; 64 still spikes (1/200
-                               # steps, grad-norm spikes 2000-6600) -> init 32.
-                               # Scaler grows x2 per 2000 finite steps in
-                               # training; occasional backoff+skip is normal.
+  amp_dtype: bfloat16          # RTX 4070 (Ada/sm_89) native bf16: fp32 range,
+                               # so NO GradScaler (trainer enables it for fp16
+                               # only). The fp16 recipe needed init_scale=32
+                               # (65536 overflowed at loss ~1100; 64 still
+                               # spiked on grad-norm spikes 2000-6600) -- bf16
+                               # removes that failure mode. Re-gate on target
+                               # with tools/gpu_smoke.py --overfit-only.
+  amp_init_scale: 32.0         # ignored under bf16 (GradScaler disabled); kept
+                               # only for the fp16 fallback path.
   devices:
   - 0
   without_matcher: true
