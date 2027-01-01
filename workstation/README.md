@@ -44,7 +44,10 @@ server is exposed through the live-preview URL automatically.
    queued behind any running job — a single-line input would otherwise
    collapse newlines and mangle the command. Standalone `cd …` lines move
    the terminal CWD selector (relative to the current CWD; `~/…` paths
-   inside this repo resolve against the repo root).
+   inside this repo resolve against the repo root). The **↵ ENTER badge is
+   a real button**, and pressing Enter with focus anywhere on the page
+   (e.g. after clicking COPY LOGS, where focus would otherwise sit on that
+   button) refocuses the input and runs the typed command.
 3. **Quick-fire chips**: `nvidia-smi`, system snapshot, `git pull`,
    synthetic GPU smoke, the full 200-step real overfit command with
    `/mnt/d/hf-dataset/...` paths prefilled, and **📋 COPY LOGS** (right

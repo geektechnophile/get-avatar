@@ -16,8 +16,12 @@ import torch.nn as nn
 
 # My modules
 import sys, os
-root_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-pkg_path = "{}/SewFactory/packages".format(root_path)
+_here = os.path.dirname(os.path.abspath(__file__))
+_pkg_candidates = [
+    os.path.join(os.path.dirname(_here), "SewFactory", "packages"),
+    os.path.join(os.path.dirname(os.path.dirname(_here)), "SewFactory", "packages"),
+]
+pkg_path = next((p for p in _pkg_candidates if os.path.isdir(p)), _pkg_candidates[0])
 print(pkg_path)
 sys.path.insert(0, pkg_path)
 

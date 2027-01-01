@@ -162,6 +162,13 @@ def main():
           and 'notifyExecutionDone' in _appjs and 'document.title' in _appjs
           and 'playTransformSound' in _appjs)
 
+    check('train/inference entry points resolve SewFactory/packages in-repo',
+          '_pkg_candidates' in read('Sewformer/train.py')
+          and '_pkg_candidates' in read('Sewformer/inference.py'))
+    check('web terminal ENTER button + capture-Enter refocus/submit',
+          'btn-enter' in _whtml and 'btn-enter' in _appjs
+          and 'document.addEventListener("keydown"' in _appjs)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

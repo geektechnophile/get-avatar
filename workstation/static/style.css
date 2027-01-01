@@ -268,7 +268,9 @@ body {
   caret-color: var(--pink);
 }
 .cmd-input::placeholder { color: rgba(169,255,201,.4); }
+.enter-key:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0,0,0,.6); }
 .enter-key {
+  font-family: inherit; cursor: pointer;
   font-size: .62rem; font-weight: 900; letter-spacing: .12em; color: var(--ink);
   background: var(--gold); border: 2px solid #000; border-radius: 6px;
   padding: 3px 8px; box-shadow: 0 3px 0 rgba(0,0,0,.6); white-space: nowrap;

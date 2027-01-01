@@ -26,8 +26,16 @@ from pprint import pprint
 
 # My modules
 import sys, os
-root_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-pkg_path = "{}/SewFactory/packages".format(root_path)
+_here = os.path.dirname(os.path.abspath(__file__))
+# SewFactory/packages live in this repo (parent of Sewformer/); legacy
+# checkouts kept SewFactory as a sibling of the parent dir. The old code
+# always used the grandparent -> <parent>/SewFactory/packages, which does
+# not exist here (ModuleNotFoundError: customconfig). Pick the first hit.
+_pkg_candidates = [
+    os.path.join(os.path.dirname(_here), "SewFactory", "packages"),
+    os.path.join(os.path.dirname(os.path.dirname(_here)), "SewFactory", "packages"),
+]
+pkg_path = next((p for p in _pkg_candidates if os.path.isdir(p)), _pkg_candidates[0])
 sys.path.insert(0, pkg_path)
 print(pkg_path)
 

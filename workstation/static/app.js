@@ -160,6 +160,7 @@
     if (btn) btn.textContent = "⌨ TYPE: " + m.name;
     appendLine("[typewriter speed: " + m.name +
                (m.cps ? " · " + m.cps + " chars/s" : " · instant") + "]", "sys");
+    inputEl.focus();
   }
 
   /* ---- COPY LOGS: full transcript incl. not-yet-typed queued lines ---- */
@@ -174,6 +175,7 @@
   }
 
   function copyLogs() {
+    inputEl.focus();
     var text = collectLogs();
     var btn = $("btn-copy-logs");
     if (!text.trim()) {
@@ -430,6 +432,7 @@
     if (btn) btn.textContent = soundEnabled ? "🔔 ALERTS ON" : "🔕 MUTED";
     if (soundEnabled) ensureAudio();
     appendLine("[completion alerts: " + (soundEnabled ? "sound ON — “Look at me” armed" : "muted (tab flash still on)") + "]", "sys");
+    inputEl.focus();
   }
 
   /* ---------------- job streaming ---------------- */
@@ -470,6 +473,7 @@
     var job = currentJob;
     appendLine("[sending STOP to job " + job.id + " …]", "sys");
     fetch("/api/jobs/" + job.id + "/stop", { method: "POST" }).catch(function () {});
+    inputEl.focus();
   }
 
   function runCommand(cmd, cwd) {
@@ -657,6 +661,28 @@
   $("btn-copy-logs").addEventListener("click", copyLogs);
   $("btn-type-speed").addEventListener("click", cycleTypeSpeed);
   $("btn-alerts").addEventListener("click", toggleAlerts);
+  $("btn-enter").addEventListener("click", function () {
+    var v = inputEl.value;
+    inputEl.value = "";
+    submit(v);
+    inputEl.focus();
+  });
+  /* Enter anywhere: if focus sits on a button (e.g. after COPY LOGS) the
+     browser would re-click that button instead of running the command.
+     Capture Enter at document level, refocus the input, and submit. */
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") return;
+    var ae = document.activeElement;
+    var tag = ae && ae.tagName ? ae.tagName : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    e.preventDefault();
+    inputEl.focus();
+    if (inputEl.value.trim()) {
+      var v = inputEl.value;
+      inputEl.value = "";
+      submit(v);
+    }
+  }, true);
   window.addEventListener("focus", stopNotifyVisual);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) stopNotifyVisual(); });
   setFavicon("0", true);
