@@ -134,6 +134,7 @@ trainer:
   # (backbone 1e-5 * sqrt(64/512) = 3.54e-6); rounded to 3.5e-5 / 3.5e-6.
   batch_size: 4
   grad_accum_steps: 16        # effective batch = 4 * 16 = 64 (single GPU)
+  local_checkpoint_every_opt_steps: 250  # atomic checkpoints/last_checkpoint.pt (resume via NN.pre-trained)
   amp: true
   amp_dtype: float16
   amp_init_scale: 32.0         # NOT the 65536 default: real loss ~1100 makes

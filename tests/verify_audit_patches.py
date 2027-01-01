@@ -204,6 +204,13 @@ def main():
     check('trainer periodic print includes elapsed + epoch ETA',
           'eta_epoch=' in read('Sewformer/trainer.py') and '_epoch_t0 = time.time()' in read('Sewformer/trainer.py'))
 
+    # ==== periodic local checkpoints (multi-day run insurance) ====
+    check('trainer saves periodic local checkpoints atomically',
+          'os.replace(_cktmp, _ckpath)' in read('Sewformer/trainer.py')
+          and 'local_checkpoint_every_opt_steps' in read('Sewformer/trainer.py'))
+    check('1-GPU config enables local checkpoints every 250 opt steps',
+          'local_checkpoint_every_opt_steps: 250' in read('Sewformer/configs/train_1gpu_8gb.yaml'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

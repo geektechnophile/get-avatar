@@ -493,6 +493,17 @@ class TrainerDetr(Trainer):
             best_valid_loss = self.experiment.last_best_validation_loss()
             best_valid_loss = torch.tensor(best_valid_loss) if best_valid_loss is not None else None
         iter_items = 0
+        # Periodic LOCAL resume checkpoints (checkpoints/last_checkpoint.pt,
+        # atomically replaced). A 1-GPU epoch takes days, while the regular
+        # best-checkpoint save only happens at epoch end (after validation)
+        # -- without these, any crash/sleep/restart loses the whole epoch.
+        # Format matches the existing NN.pre-trained resume path in
+        # _start_experiment (model/optimizer/scheduler state dicts + epoch);
+        # 'epoch' is stored as epoch-1 so resume restarts the CURRENT epoch
+        # with restored weights/optimizer/scheduler (scheduler horizon is
+        # then off by <1 epoch of steps taken -- negligible over 6 epochs).
+        _ckpt_every = int(self.setup.get("local_checkpoint_every_opt_steps", 0) or 0)
+        _opt_done = 0
         for epoch in range(start_epoch, int(self.setup["epochs"])):
             model.train()
             criterion.train()
@@ -532,6 +543,26 @@ class TrainerDetr(Trainer):
                     _pending = False
                     if self.scheduler is not None:
                         self.scheduler.step()
+                    _opt_done += 1
+                    if _ckpt_every and _opt_done % _ckpt_every == 0:
+                        try:
+                            os.makedirs("checkpoints", exist_ok=True)
+                            _cktmp = os.path.join("checkpoints", "last_checkpoint.tmp.pt")
+                            _ckpath = os.path.join("checkpoints", "last_checkpoint.pt")
+                            torch.save({
+                                'model_state_dict': model.state_dict(),
+                                'optimizer_state_dict': self.optimizer.state_dict(),
+                                'scheduler_state_dict': self.scheduler.state_dict() if self.scheduler is not None else None,
+                                'scaler_state_dict': _scaler.state_dict() if _scaler_enabled else None,
+                                'epoch': epoch - 1,
+                                'batch': i,
+                                'optimizer_step': _opt_done,
+                            }, _cktmp)
+                            os.replace(_cktmp, _ckpath)
+                            print('TrainerDetr::local checkpoint saved (optimizer step {}, epoch {}, batch {}) -> {}'.format(_opt_done, epoch, i, _ckpath))
+                        except Exception:
+                            traceback.print_exc()
+                            print('TrainerDetr::Warning::local checkpoint save failed (continuing training)')
 
                 log_step += 1
                 loss_dict.update({'epoch': epoch,

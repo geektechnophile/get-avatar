@@ -346,6 +346,12 @@ def check_static_patterns():
     report("PASS" if n_collate >= 4 and not commented else "FAIL",
            "all loaders use custom collate_fn (train single-process too)",
            "%d active collate_fn=collate_fn, commented-out: %s" % (n_collate, commented))
+    trn_src = read("Sewformer/trainer.py")
+    ckpt_ok = ("local_checkpoint_every_opt_steps" in trn_src
+               and "last_checkpoint.pt" in trn_src
+               and "os.replace(_cktmp, _ckpath)" in trn_src)
+    report("PASS" if ckpt_ok else "FAIL",
+           "periodic local checkpoints wired (atomic save, resume-compatible format)")
     tr_src = read("Sewformer/data/transforms.py")
     copies = "torch.tensor(value)" in tr_src and "torch.from_numpy(value)" not in tr_src
     report("PASS" if copies else "FAIL",
