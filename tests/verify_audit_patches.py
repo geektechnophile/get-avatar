@@ -200,6 +200,10 @@ def main():
           'torch.tensor(value)' in read('Sewformer/data/transforms.py')
           and 'torch.from_numpy(value)' not in read('Sewformer/data/transforms.py'))
 
+    # ==== trainer progress ETA ====
+    check('trainer periodic print includes elapsed + epoch ETA',
+          'eta_epoch=' in read('Sewformer/trainer.py') and '_epoch_t0 = time.time()' in read('Sewformer/trainer.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

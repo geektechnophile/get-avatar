@@ -500,6 +500,11 @@ class TrainerDetr(Trainer):
             self.optimizer.zero_grad(set_to_none=True)
             _pending = False
             _micro = 0
+            _epoch_t0 = time.time()
+            try:
+                _epoch_total = len(train_loader)
+            except Exception:
+                _epoch_total = 0
             for i, batch in enumerate(train_loader):
                 iter_items += 1
                 images, gt = batch['image'], batch['ground_truth']
@@ -535,7 +540,13 @@ class TrainerDetr(Trainer):
                                   'learning_rate': self.optimizer.param_groups[0]['lr']})
                 _wb_log(loss_dict, step=log_step)
                 if iter_items % 10 == 0:
-                    print(f"epoch: {epoch:02d}, batch: {i:04d}, loss: {loss:.6f}, lr: {self.optimizer.param_groups[0]['lr']:.6f}")
+                    _el = time.time() - _epoch_t0
+                    _msg = f"epoch: {epoch:02d}, batch: {i:04d}, loss: {loss:.6f}, lr: {self.optimizer.param_groups[0]['lr']:.6f}, elapsed={_el:.0f}s"
+                    if _epoch_total and i > 0:
+                        _per = _el / (i + 1)
+                        _eta = _per * (_epoch_total - i - 1)
+                        _msg += f", {_per:.2f}s/batch, eta_epoch={_eta:.0f}s ({_eta / 3600:.1f}h)"
+                    print(_msg)
                 
                 if (self.setup["multiprocess"] and self.device == 0) or not self.setup["multiprocess"]:
                     if self.setup["dry_run"]:

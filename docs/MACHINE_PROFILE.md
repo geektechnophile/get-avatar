@@ -104,14 +104,14 @@ tests + compile; "GPU gate" = must run on the RTX 4070 target.
 | 3 RT/Bézier heads | output shapes via smoke tests | overfit log shape/loss sanity |
 | 4 Eq. (2) losses | fp32 wrapper, `triu offset 1`, B(0.5) — verify_audit_patches 28/28 | overfit: L_shape/L_loop/L_RT/L_stitch/L_SMPL all decrease |
 | 5 Stitch decode/grouping | single `greedy_stitch_decode` shared by dataset + criterion; pure tests 32/32 | validation stitch F1 |
-| 6 Training recipe | configs assert B=512 paper / B=64 1-GPU (lr 3.5e-5, accum 16, AMP fp16); scheduler counts optimizer steps | **overfit PASS on RTX 4070 Laptop (2026-12-30)**: 200 steps on one real batch of 4 — `first10_mean=674.8 → last10_mean=160.3`, `L_RT 70.1→6.2`, `L_shape 42.2→8.4` (step 199), `L_SMPL≈0.076`, scaler `scale=32` held with `nonfinite_grad_steps=0`, peak VRAM 2428.2 MB, scan 13,707 folders / 657,841 datapoints in 315.2s. Full-run VRAM ≲7,800 MB gate still pending |
+| 6 Training recipe | configs assert B=512 paper / B=64 1-GPU (lr 3.5e-5, accum 16, AMP fp16); scheduler counts optimizer steps | **overfit PASS on RTX 4070 Laptop (2026-12-30)**: 200 steps on one real batch of 4 — `first10_mean=674.8 → last10_mean=160.3`, `L_RT 70.1→6.2`, `L_shape 42.2→8.4` (step 199), `L_SMPL≈0.076`, scaler `scale=32` held with `nonfinite_grad_steps=0`, peak VRAM 2428.2 MB, scan 13,707 folders / 657,841 datapoints in 315.2s. Full-run VRAM ≲7,800 MB gate still pending. **Trainer smoke PASS**: real run reached training steps (batch 499+, loss 1157→624, wandb run `20270101_133517`) after collate fix — startup scan 239s + grouping 42s (OS cache warm); epoch ETA measurement pending (trainer print now emits elapsed/eta) |
 | 7 Inference/export | `--unseen` + `--no-wandb` defined (inference.py:40-41); render/reproduce tools tested | export + sim_qa on target predictions |
 | 8 Table 2 metrics | PanelVertsL2/UniversalL2/numbers accuracy + direct P/R/F1 (pure-tested) | validation vs Table 2 ranges; baselines in own envs |
 | 9 Ablations | 4 configs parse; one_level/plain-shape switches verified | each ablation trains unchanged |
 | 10 Texture/study | texture_synthesis compiles; diffusers UNet2DModel path present | DensePose + licensed textiles + human subjects |
 
 Test suite: `tests/test_paper_parity_pure.py` 32/32, `tests/verify_audit_patches.py`
-42/42, repo-wide `py_compile` clean. Stage 6 overfit gate PASSED on the target
+54/54, repo-wide `py_compile` clean. Stage 6 overfit gate PASSED on the target
 machine 2026-12-30 (see Stage 6 row above; scaler init_scale comes from config
 `amp_init_scale: 32.0` — the 65536 default overflowed fp16 at loss ~1100).
 Next target-machine gate: full 1-GPU training run
