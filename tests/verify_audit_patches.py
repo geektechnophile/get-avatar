@@ -129,6 +129,15 @@ def main():
           'edge_node_features.masked_fill' not in detr
           and '~_stitch_valid.unsqueeze(1)' in detr)
 
+    # workstation web terminal (separate folder, stdlib-only)
+    wterm = read('workstation/server.py')
+    check('web terminal server: stats + jobs endpoints present',
+          '/api/stats' in wterm and '/api/jobs' in wterm
+          and 'ThreadingHTTPServer' in wterm)
+    check('web terminal frontend: live stats + streaming poll wired',
+          '/api/stats' in read('workstation/static/app.js')
+          and '?since=' in read('workstation/static/app.js'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WORKSTATION 00 — Magical Retro Terminal</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- twinkling night-sky stars -->
+  <div class="sky" aria-hidden="true">
+    <span class="star" style="top:8%;left:12%"></span>
+    <span class="star" style="top:18%;left:78%;animation-delay:.7s"></span>
+    <span class="star" style="top:5%;left:55%;animation-delay:1.2s"></span>
+    <span class="star" style="top:30%;left:4%;animation-delay:.4s"></span>
+    <span class="star" style="top:26%;left:92%;animation-delay:1.6s"></span>
+    <span class="star" style="top:42%;left:64%;animation-delay:.9s"></span>
+  </div>
+
+  <header class="hero">
+    <div class="zero-badge" title="Terminal Zero">
+      <span class="zero-num">0</span>
+      <span class="zero-label">TERMINAL<br>00</span>
+    </div>
+
+    <div class="hero-text">
+      <h1 class="hero-title">WORKSTATION</h1>
+      <p class="hero-sub">&#10022; DISNEY-MAGIC &times; RETRO ARCADE TERMINAL &#10022;</p>
+      <p class="hero-tag">SewFormer training deck &mdash; EST. 2026 &middot; ONE TRAINER TO RULE THEM ALL</p>
+    </div>
+
+    <!-- fairytale castle silhouette -->
+    <svg class="castle" viewBox="0 0 300 190" aria-hidden="true">
+      <path fill="#0a0e2c" d="M20 190 L20 110 L40 110 L40 92 L52 92 L52 110 L72 110 L72 70 L86 44 L100 70 L100 110 L118 110 L118 60 L132 30 L146 60 L146 110 L170 110 L170 66 L186 38 L202 66 L202 110 L226 110 L226 88 L242 62 L258 88 L258 110 L276 110 L276 190 Z"/>
+      <rect x="118" y="60" width="28" height="130" fill="#0a0e2c"/>
+      <path fill="#0a0e2c" d="M112 62 L132 20 L152 62 Z"/>
+      <rect x="72" y="70" width="28" height="120" fill="#0a0e2c"/>
+      <path fill="#0a0e2c" d="M66 72 L86 34 L106 72 Z"/>
+      <rect x="170" y="66" width="32" height="124" fill="#0a0e2c"/>
+      <path fill="#0a0e2c" d="M164 68 L186 28 L208 68 Z"/>
+      <circle cx="132" cy="52" r="4" fill="#ffd34d"/>
+      <circle cx="86" cy="88" r="4" fill="#ffd34d"/>
+      <circle cx="186" cy="82" r="4" fill="#ff9de2"/>
+      <circle cx="242" cy="98" r="3.5" fill="#ffd34d"/>
+      <circle cx="132" cy="120" r="5" fill="#ffd34d"/>
+      <circle cx="132" cy="150" r="4" fill="#7df0ff"/>
+      <path fill="#ffd34d" d="M132 8 l3 8 8 1 -6 5 2 8 -7-4 -7 4 2-8 -6-5 8-1 Z"/>
+    </svg>
+  </header>
+
+  <!-- ===== LIVE STATS STRIP : on top of the terminal ===== -->
+  <section class="stats-bar" aria-label="Live system stats">
+    <div class="stat-card timer-card">
+      <div class="stat-label">&#9201; LIVE TIMER</div>
+      <div class="stat-big" id="session-timer">00:00:00</div>
+      <div class="stat-sub" id="server-clock">session &middot; server up --:--:--</div>
+    </div>
+
+    <div class="stat-card cpu-card">
+      <div class="stat-label">&#9883; CPU <span class="stat-val" id="cpu-val">--%</span></div>
+      <div class="bar"><div class="bar-fill fill-cpu" id="cpu-bar"></div></div>
+      <div class="stat-sub" id="cpu-sub">load --</div>
+    </div>
+
+    <div class="stat-card gpu-card">
+      <div class="stat-label">&#128640; GPU <span class="stat-val" id="gpu-val">--%</span></div>
+      <div class="bar"><div class="bar-fill fill-gpu" id="gpu-bar"></div></div>
+      <div class="stat-sub" id="gpu-sub">querying nvidia-smi&hellip;</div>
+    </div>
+
+    <div class="stat-card ram-card">
+      <div class="stat-label">&#129504; MEMORY <span class="stat-val" id="ram-val">--%</span></div>
+      <div class="bar"><div class="bar-fill fill-ram" id="ram-bar"></div></div>
+      <div class="stat-sub" id="ram-sub">disk --</div>
+    </div>
+  </section>
+
+  <!-- ===== TERMINAL ===== -->
+  <main class="crt-wrap">
+    <div class="crt">
+      <span class="screw tl"></span><span class="screw tr"></span>
+      <span class="screw bl"></span><span class="screw br"></span>
+
+      <div class="crt-topbar">
+        <div class="lights"><span class="lt red"></span><span class="lt yellow"></span><span class="lt green"></span></div>
+        <div class="crt-title">SEWFORMER-TERM 00 &#9656; LIVE CONSOLE</div>
+        <div class="crt-actions">
+          <button class="arcade-btn btn-stop" id="btn-stop" disabled>&#9632; STOP</button>
+          <button class="arcade-btn btn-clear" id="btn-clear">&#10005; CLEAR</button>
+        </div>
+      </div>
+
+      <div class="quick-fire">
+        <span class="qf-label">QUICK FIRE &#9656;</span>
+        <button class="chip chip-gold" data-cmd="nvidia-smi">&#128640; GPU STATUS</button>
+        <button class="chip chip-teal" data-cmd="free -h; df -h .; uptime">&#128202; SYSTEM</button>
+        <button class="chip chip-pink" data-cmd="git pull" data-cwd="">&#11015; GIT PULL</button>
+        <button class="chip chip-purple" data-cmd="python3 tools/gpu_smoke.py --synthetic-only" data-cwd="Sewformer">&#129514; SYNTHETIC SMOKE</button>
+        <button class="chip chip-gold" data-cmd="SEW_DATASET_SCAN_WORKERS=32 python3 tools/gpu_smoke.py --overfit-only --steps 200 --datasets-path /mnt/d/hf-dataset/sewfactory_data/sewfactory --sim-root /mnt/d/hf-dataset/simimages_data/simimages" data-cwd="Sewformer">&#127942; OVERFIT 200</button>
+      </div>
+
+      <div class="screen">
+        <div id="output" class="output" aria-live="polite"></div>
+        <div class="scanlines" aria-hidden="true"></div>
+        <div class="scanbeam" aria-hidden="true"></div>
+      </div>
+
+      <div class="term-input-row">
+        <span class="prompt" id="prompt-label">user@workstation:~$</span>
+        <input id="cmd-input" class="cmd-input" type="text" autocomplete="off" spellcheck="false"
+               placeholder="type a command…  (training takes its time — output streams live)" aria-label="Terminal command input">
+        <span class="enter-key">ENTER &#9166;</span>
+      </div>
+
+      <div class="crt-statusbar">
+        <label class="cwd-label">CWD
+          <select id="cwd-select" class="cwd-select">
+            <option value="">repo root</option>
+            <option value="Sewformer" selected>Sewformer/</option>
+            <option value="tools">tools/</option>
+            <option value="workstation">workstation/</option>
+          </select>
+        </label>
+        <span class="job-status" id="job-status">&#9679; idle</span>
+        <span class="job-timer" id="job-timer"></span>
+        <span class="hint">&#8593;&#8595; history &middot; Ctrl+L clear &middot; Ctrl+C stop</span>
+      </div>
+    </div>
+  </main>
+
+  <footer class="foot-badge">
+    PYTHON STDLIB TERMINAL &#10022; NO DEPENDENCIES &#10022; TRUSTED-LOCAL USE ONLY &#10022; <span id="foot-host">workstation</span> &middot; <span id="foot-time">--</span>
+  </footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
