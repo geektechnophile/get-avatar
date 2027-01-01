@@ -173,6 +173,10 @@ def main():
           '_data_props_cache' in dataset
           and 'Split grouping' in read('Sewformer/data/wrapper.py'))
 
+    _wrapper = read('Sewformer/data/wrapper.py')
+    check('split save: data_configs dir created + list progress ticker',
+          'os.makedirs(_save_dir, exist_ok=True)' in _wrapper and 'Saving split lists' in _wrapper)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

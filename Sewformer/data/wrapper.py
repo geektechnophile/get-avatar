@@ -257,14 +257,26 @@ class RealisticDatasetDetrWrapper(object):
             print('RealisticDatasetDetrWrapper:: Load Dataset split: {} '.format(split_info['filename']))
         else:
             data_lists = {"train": [], "validation": [], "test": []}
+            _t_lists = time.time()
+            _total_lists = sum(len(s.indices) for s in (training, validation, testing) if s is not None)
+            _done_lists = 0
             for name, split in {"train":training, "validation": validation, "test": testing}.items():
                 split_idxs = split.indices
                 for idx in split_idxs:
                     _, _, datanames = self.dataset.get_item_infos(idx)
                     data_lists[name].append(datanames)
+                    _done_lists += 1
+                    if _done_lists % 100000 == 0:
+                        print('RealisticDatasetDetrWrapper::Saving split lists {}/{} ({:.0f}%, elapsed {:.0f}s)'.format(
+                            _done_lists, _total_lists, 100.0 * _done_lists / max(1, _total_lists),
+                            time.time() - _t_lists), flush=True)
 
             save_path = f"./data_configs/data_split.json"
-            json.dump(data_lists, open(save_path, "w"), indent=2)
+            _save_dir = os.path.dirname(save_path)
+            if _save_dir:
+                os.makedirs(_save_dir, exist_ok=True)  # ./data_configs may not exist on a fresh checkout
+            with open(save_path, "w") as _split_f:
+                json.dump(data_lists, _split_f, indent=2)
             split_info['filename'] = save_path
 
             print('RealisticDatasetDetrWrapper:: Save Dataset split: {} '.format(split_info['filename']))
