@@ -56,6 +56,7 @@ python3 tools/gpu_smoke.py --synthetic-only
 python3 tools/gpu_smoke.py --overfit-only --steps 200 \
   --datasets-path /mnt/d/hf-dataset/sewfactory_data/sewfactory \
   --sim-root /mnt/d/hf-dataset/simimages_data/simimages
+python3 ../tools/dry_run_startup.py              # startup dry-run (stdlib-only, ~10s): imports/paths/split/scheduler/offline guards
 python3 train.py -c configs/train_1gpu_8gb.yaml   # full scaled run
 ```
 

@@ -426,7 +426,7 @@ class ExperimentWrappper(object):
         artifact.add_file(str(self.local_artifact_path() / filename))
         wb.run.log_artifact(artifact, aliases=['latest'] + aliases)
 
-        if wait_for_upload:
+        if wait_for_upload and not self._is_offline():
             self._wait_for_upload(self.artifactname('checkpoint', version=self.checkpoint_counter - 1))
 
     def get_file(self, filename, to_path='.'):
@@ -460,9 +460,20 @@ class ExperimentWrappper(object):
         else:
             return self.in_config
             
+    def _is_offline(self):
+        """True when wandb cannot reach the cloud (explicit --no-wandb or
+        WANDB_MODE offline/dryrun/disabled): cloud API calls (wb.Api)
+        would raise UsageError without an API key."""
+        if getattr(self, "no_sync", False):
+            return True
+        return os.environ.get("WANDB_MODE", "").lower() in ("offline", "dryrun", "disabled")
+
     def _wait_for_upload(self, artifact_name, max_attempts=10):
         """Wait for an upload of the given version of an artifact"""
         # follows the suggestion of https://github.com/wandb/client/issues/1486#issuecomment-726229978
+        if self._is_offline():
+            print('Experiment::Offline run: skipping upload wait for {}'.format(artifact_name))
+            return
         print('Experiment::Waiting for artifact {} upload'.format(artifact_name))
         attempt = 1
         while attempt <= max_attempts:

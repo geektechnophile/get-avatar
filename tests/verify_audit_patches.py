@@ -183,6 +183,15 @@ def main():
     check('offline wandb: last_best_validation_loss returns None without cloud API',
           'no_sync' in read('Sewformer/experiment.py').split('def last_best_validation_loss')[1].split('def ')[0])
 
+    # ==== experiment offline upload-wait guard (dry-run audit) ====
+    check('experiment _is_offline helper guards cloud calls',
+          'def _is_offline(self):' in read('Sewformer/experiment.py'))
+    check('save_checkpoint skips upload wait offline',
+          'if wait_for_upload and not self._is_offline():' in read('Sewformer/experiment.py'))
+    check('dry-run startup tool exists', os.path.isfile(os.path.join(ROOT, 'tools', 'dry_run_startup.py')).is_file())
+    check('dry-run tool referenced in machine profile',
+          'dry_run_startup.py' in read('docs/MACHINE_PROFILE.md'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
