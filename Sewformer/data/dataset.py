@@ -311,7 +311,10 @@ class GarmentDetrDataset(Dataset):
             # 6D rotations. The model built from the same config selects the
             # matching head output dimension (models/garment_detr_2d.build).
             if self.config.get("smpl_mode", "rot6d22") == "axis_angle24":
-                smpl_joint_pose = np.array(smpl_joint_pose[:24], dtype=np.float32).reshape(24, 3)
+                # body_info pose = Euler DEGREES; paper theta is axis-angle
+                # RADIANS. Feeding degrees as radians made L_SMPL ~250.
+                from data.utils import euler_deg_to_axis_angle_rad
+                smpl_joint_pose = euler_deg_to_axis_angle_rad(smpl_joint_pose[:24])
             else:
                 smpl_joint_pose = [euler_angle_to_rot_6d(p) for p in smpl_joint_pose[1:23]]
                 smpl_joint_pose = np.array(smpl_joint_pose).squeeze()

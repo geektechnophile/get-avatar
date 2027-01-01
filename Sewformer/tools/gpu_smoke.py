@@ -251,6 +251,7 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
         return torch.cuda.max_memory_allocated(device) / (1024.0 * 1024.0) if device.type == "cuda" else float("nan")
 
     history = []
+    _nonfinite_grad_steps = []
     for step in range(steps):
         optimizer.zero_grad(set_to_none=True)
         ctx = torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp) \
@@ -265,6 +266,11 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
         scaler.scale(loss).backward()
         scaler.unscale_(optimizer)  # true (unscaled) grad norms; also required before clip
         _q_panel, _q_pose = _query_grad_norms(model)
+        _grads_finite = all(p.grad is None or bool(torch.isfinite(p.grad).all().item())
+                            for p in model.parameters())
+        if not _grads_finite:
+            _nonfinite_grad_steps.append(step)
+            print("  step {} NON-FINITE GRADS (scaler will skip this step)".format(step), flush=True)
         if clip > 0:
             grad_norm = float(torch.nn.utils.clip_grad_norm_(model.parameters(), clip).item())
         else:
@@ -293,7 +299,8 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
     first = sum(h["L_total"] for h in history[:10]) / min(10, len(history))
     last = sum(h["L_total"] for h in history[-10:]) / min(10, len(history))
     print("  first10_mean={:.4f} last10_mean={:.4f} peak_vram_mb={:.1f}".format(first, last, _vram_mb()))
-    ok = last < first
+    print("  nonfinite_grad_steps={} {}".format(len(_nonfinite_grad_steps), _nonfinite_grad_steps[:10]))
+    ok = (last < first) and not _nonfinite_grad_steps
     print("OVERFIT:", "PASS" if ok else "FAIL (loss did not decrease)")
     return ok
 

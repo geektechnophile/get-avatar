@@ -169,7 +169,10 @@ class GarmentDETRv6(nn.Module):
         else:
             edge_node_features = output_edge_embed
         
-        edge_norm_features = F.normalize(edge_node_features, dim=-1)
+        # eps floor 1e-6 (not default 1e-12): masked padded edges are exact
+        # zero rows; normalize backward divides by the clamped norm, and at
+        # 1e-12 that produced inf/NaN grads on the first overfit steps.
+        edge_norm_features = F.normalize(edge_node_features, dim=-1, eps=1e-6)
         edge_similarity = torch.bmm(edge_norm_features, edge_norm_features.transpose(1, 2))
         mask = torch.eye(edge_similarity.shape[1]).repeat(edge_similarity.shape[0], 1, 1).bool()
         edge_similarity[mask] = 0

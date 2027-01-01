@@ -118,6 +118,13 @@ def main():
           'gt_stitches.to(output_edge_embed.device)' in detr
           and 'gt_edge_mask.to(output_edge_embed.device)' in detr)
 
+    check('SMPL GT: euler-degrees -> axis-angle radians conversion',
+          'euler_deg_to_axis_angle_rad' in dataset)
+    check('edge normalize eps floor 1e-6 (no zero-row NaN backward)',
+          'F.normalize(edge_node_features, dim=-1, eps=1e-6)' in detr)
+    check('gpu_smoke fails on any non-finite-grad step',
+          '_nonfinite_grad_steps' in smoke and 'NON-FINITE GRADS' in smoke)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
