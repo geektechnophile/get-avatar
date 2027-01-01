@@ -338,6 +338,19 @@ def check_static_patterns():
           and "os.makedirs(_save_dir, exist_ok=True)" in wrapper_src)
     report("PASS" if ok else "FAIL", "split phases have progress tickers + dir creation")
 
+    # DataLoader collate: every train/valid/test loader must use the custom
+    # collate_fn (variable-length stitch tensors + label offsets; default
+    # collate dies on resize_() of shared-storage cached GT tensors).
+    n_collate = wrapper_src.count("collate_fn=collate_fn")
+    commented = "#collate_fn=collate_fn" in wrapper_src
+    report("PASS" if n_collate >= 4 and not commented else "FAIL",
+           "all loaders use custom collate_fn (train single-process too)",
+           "%d active collate_fn=collate_fn, commented-out: %s" % (n_collate, commented))
+    tr_src = read("Sewformer/data/transforms.py")
+    copies = "torch.tensor(value)" in tr_src and "torch.from_numpy(value)" not in tr_src
+    report("PASS" if copies else "FAIL",
+           "_dict_to_tensors copies numpy arrays (no shared storage)")
+
     exp_src = read("Sewformer/experiment.py")
     api_lines = [ln.strip()[:60] for ln in exp_src.splitlines() if "wb.Api(" in ln]
     report("SKIP", "wb.Api call sites (manual review: all offline-guarded)",

@@ -35,7 +35,11 @@ def _dict_to_tensors(dict_obj):  # helper
             elif isinstance(value, str):  # no changes for strings
                 new_dict[key] = value
             elif isinstance(value, np.ndarray):
-                new_dict[key] = torch.from_numpy(value)
+                # torch.tensor() copies: from_numpy() shares storage with the
+                # (cached, reused-across-datapoints) numpy array, and default
+                # collate's storage-reuse resize_() then fails with
+                # "Trying to resize storage that is not resizable".
+                new_dict[key] = torch.tensor(value)
 
                 # TODO more stable way of converting the types (or detecting ints)
                 if value.dtype not in [int, np.int64, bool]:

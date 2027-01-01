@@ -192,6 +192,14 @@ def main():
     check('dry-run tool referenced in machine profile',
           'dry_run_startup.py' in read('docs/MACHINE_PROFILE.md'))
 
+    # ==== DataLoader collate (dry-run audit: shared-storage resize crash) ====
+    check('train/valid/test loaders all use custom collate_fn',
+          read('Sewformer/data/wrapper.py').count('collate_fn=collate_fn') >= 4
+          and '#collate_fn=collate_fn' not in read('Sewformer/data/wrapper.py'))
+    check('_dict_to_tensors copies numpy (torch.tensor, not from_numpy)',
+          'torch.tensor(value)' in read('Sewformer/data/transforms.py')
+          and 'torch.from_numpy(value)' not in read('Sewformer/data/transforms.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
