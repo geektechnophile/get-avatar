@@ -17,6 +17,8 @@
   var history = [];
   var historyIdx = -1;
   var promptPrefix = "user@workstation:~$";
+  var commandQueue = [];     // pasted/queued lines run sequentially
+  var repoRoot = "";         // filled from /api/stats (for cd resolution)
 
   /* ---------------- helpers ---------------- */
   function fmtHMS(totalSeconds) {
@@ -74,6 +76,7 @@
       .then(function (r) { return r.json(); })
       .then(function (s) {
         promptPrefix = s.user + "@" + s.hostname + ":~$";
+        if (s.repo_root) repoRoot = s.repo_root;
         promptEl.textContent = promptPrefix;
         $("foot-host").textContent = s.user + "@" + s.hostname;
         $("foot-time").textContent = s.server_time || "--";
@@ -138,6 +141,7 @@
             okExit ? "done-ok" : "done-bad");
           currentJob = null;
           setRunning(false);
+          processQueue();
           inputEl.focus();
         } else {
           job._pollTimer = setTimeout(function () { pollJob(job); }, 350);
@@ -157,8 +161,28 @@
 
   function runCommand(cmd, cwd) {
     if (currentJob) {
-      appendLine("[busy — a command is running. Ctrl+C / STOP to end it first.]", "err");
+      appendLine("[busy — queued #" + (commandQueue.length + 1) + "] " + cmd, "sys");
+      commandQueue.push({ command: cmd, cwd: cwd });
       return;
+    }
+    startJob(cmd, cwd);
+  }
+
+  function processQueue() {
+    while (!currentJob && commandQueue.length) {
+      var item = commandQueue.shift();
+      if (handleCdOnly(item.command)) continue;
+      startJob(item.command, item.cwd);
+      break;
+    }
+  }
+
+  function startJob(cmd, cwd) {
+    // leading `cd X && ...` also moves the terminal CWD for later lines
+    var leadCd = cmd.match(/^cd\s+(\S+)\s*&&/);
+    if (leadCd) {
+      var rel = resolveCdTarget(leadCd[1]);
+      if (rel !== null) setCwd(rel);
     }
     appendLine(promptPrefix + " " + cmd, "echo");
     setRunning(true);
@@ -181,6 +205,7 @@
           clearInterval(job.timer);
           appendLine("[rejected] " + (res.body.error || "server error"), "err");
           setRunning(false);
+          processQueue();
           return;
         }
         job.id = res.body.job_id;
@@ -191,11 +216,63 @@
         clearInterval(job.timer);
         appendLine("[network error] " + err, "err");
         setRunning(false);
+        processQueue();
       });
   }
 
   /* ---------------- built-in client commands ---------------- */
+  /* ---- terminal CWD: `cd` lines (pasted or typed) move the selector ---- */
+  function setCwd(rel) {
+    rel = (rel || "").replace(/^\/+|\/+$/g, "");
+    for (var i = 0; i < cwdSelect.options.length; i++) {
+      if (cwdSelect.options[i].value === rel) { cwdSelect.value = rel; return; }
+    }
+    var opt = document.createElement("option");
+    opt.value = rel; opt.textContent = rel + "/";
+    cwdSelect.appendChild(opt);
+    cwdSelect.value = rel;
+  }
+
+  function resolveCdTarget(raw) {
+    raw = raw.trim().replace(/^["']|["']$/g, "");
+    if (!raw || raw === "~") return cwdSelect.value;
+    var abs = null;
+    if (raw.indexOf("~/") === 0) abs = raw.slice(2);
+    else if (raw.charAt(0) === "/") abs = raw;
+    if (abs !== null) {
+      abs = abs.replace(/\/+$/, "");
+      if (repoRoot) {
+        if (abs === repoRoot) return "";
+        if (abs.indexOf(repoRoot + "/") === 0) return abs.slice(repoRoot.length + 1);
+        var parts = abs.split("/");
+        for (var k = parts.length; k >= 1; k--) {
+          var suf = parts.slice(parts.length - k).join("/");
+          if (repoRoot.slice(-(suf.length + 1)) === "/" + suf) return "";
+        }
+      }
+      return null; // outside repo: let the server-side shell deal with it
+    }
+    var base = cwdSelect.value ? cwdSelect.value.split("/") : [];
+    raw.split("/").forEach(function (seg) {
+      if (seg === "." || seg === "") return;
+      if (seg === "..") base.pop(); else base.push(seg);
+    });
+    return base.join("/");
+  }
+
+  function handleCdOnly(cmd) {
+    var m = cmd.match(/^cd\s+(\S+)\s*$/);
+    if (!m) return false;
+    var rel = resolveCdTarget(m[1]);
+    if (rel === null) return false;
+    appendLine(promptPrefix + " " + cmd, "echo");
+    setCwd(rel);
+    appendLine("[terminal cwd -> " + (rel || "repo root") + "]", "sys");
+    return true;
+  }
+
   function runLocal(cmd) {
+    if (handleCdOnly(cmd)) return true;
     if (cmd === "clear") { outputEl.innerHTML = ""; return true; }
     if (cmd === "help") {
       appendLine(promptPrefix + " " + cmd, "echo");
@@ -263,6 +340,29 @@
   clearBtn.addEventListener("click", function () { outputEl.innerHTML = ""; inputEl.focus(); });
   outputEl.addEventListener("click", function () { inputEl.focus(); });
 
+  /* Multi-line paste: a single-line <input> would collapse newlines and
+     mangle commands (e.g. `git pull cd ... --overfit-only`). Intercept the
+     paste, join backslash-continuations, and queue each line in order. */
+  inputEl.addEventListener("paste", function (e) {
+    var text = e.clipboardData ? e.clipboardData.getData("text") : "";
+    if (!text || text.indexOf("\n") === -1) return;
+    e.preventDefault();
+    var rawLines = text.replace(/\r\n/g, "\n").split("\n");
+    var logical = [], buf = "";
+    rawLines.forEach(function (line) {
+      var t = line.replace(/\s+$/, "");
+      if (t.slice(-1) === "\\") { buf += t.slice(0, -1).replace(/\s+$/, "") + " "; }
+      else { logical.push((buf + t).trim()); buf = ""; }
+    });
+    if (buf.trim()) logical.push(buf.trim());
+    var cmds = logical.filter(function (s) { return s && s.charAt(0) !== "#"; });
+    if (!cmds.length) return;
+    appendLine("[pasted " + cmds.length + " line(s) — running sequentially]", "sys");
+    cmds.forEach(function (c) { submit(c); });
+    inputEl.value = "";
+    inputEl.focus();
+  });
+
   /* ---------------- welcome banner ---------------- */
   [
     "╔══════════════════════════════════════════════════════════════╗",
@@ -270,6 +370,7 @@
     "║   Disney-castle nights × arcade CRT glow · type `help`       ║",
     "║   Quick-fire chips run the GPU workflow in one click.        ║",
     "║   Live timer/CPU/GPU/RAM sit on top — refreshing every 1s.   ║",
+    "║   Paste a multi-line block: lines run one-by-one, queued.    ║",
     "╚══════════════════════════════════════════════════════════════╝"
   ].forEach(function (l) { appendLine(l, "sys"); });
 

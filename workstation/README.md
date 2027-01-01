@@ -39,7 +39,12 @@ server is exposed through the live-preview URL automatically.
    `workstation/` — clamped inside this repo). Output streams live while the
    job runs, including multi-hour training; **STOP** or `Ctrl+C` kills the
    job's process group. `↑`/`↓` recall history, `Ctrl+L` clears; built-ins:
-   `clear`, `help`.
+   `clear`, `help`. **Paste a multi-line block** (e.g. `git pull` + overfit
+   lines): backslash-continuations are joined and lines run sequentially,
+   queued behind any running job — a single-line input would otherwise
+   collapse newlines and mangle the command. Standalone `cd …` lines move
+   the terminal CWD selector (relative to the current CWD; `~/…` paths
+   inside this repo resolve against the repo root).
 3. **Quick-fire chips**: `nvidia-smi`, system snapshot, `git pull`,
    synthetic GPU smoke, and the full 200-step real overfit command with
    `/mnt/d/hf-dataset/...` paths prefilled.
@@ -62,8 +67,9 @@ server is exposed through the live-preview URL automatically.
 - Server-side denylist blocks a few catastrophic forms (`sudo`, `rm -rf /`,
   `mkfs`, `dd if=`, fork bombs, shutdown/reboot).
 - ANSI colour codes in command output are stripped for a clean phosphor look.
-- Each command starts a fresh shell (no persistent `cd`/venv state between
-  commands): prefix with e.g. `source ~/miniconda3/etc/profile.d/conda.sh && conda activate garment && ...`
+- Each command starts a fresh shell (no persistent venv state between
+  commands; `cd …` lines are tracked by the terminal CWD selector as above):
+  prefix with e.g. `source ~/miniconda3/etc/profile.d/conda.sh && conda activate garment && ...`
   or use the env binary directly (`~/miniconda3/envs/garment/bin/python3 ...`).
 
 ## Files

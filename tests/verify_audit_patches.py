@@ -138,6 +138,11 @@ def main():
           '/api/stats' in read('workstation/static/app.js')
           and '?since=' in read('workstation/static/app.js'))
 
+    _appjs = read('workstation/static/app.js')
+    check('web terminal: multi-line paste queued sequentially + cd tracked',
+          'addEventListener("paste"' in _appjs and 'commandQueue' in _appjs
+          and 'handleCdOnly' in _appjs)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
