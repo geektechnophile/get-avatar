@@ -88,3 +88,26 @@ python3 train.py -c configs/train_1gpu_8gb.yaml   # full scaled run
 | 8 | Table 2 evaluation + baselines (§5.2, §5.5) | metrics in paper ranges |
 | 9 | Ablations (§5.3) | 4 ablation configs run unchanged |
 | 10 | Texture synthesis + user study (§3.2, §5.6) | externally gated (DensePose/textiles/subjects) |
+
+## Stage verification log (2026-12-31, sandbox pass)
+
+Sandbox execution limits: no GPU/torch in CI sandbox, dataset lives on
+the target machine's external SSD. "Verified" = code present + pure
+tests + compile; "GPU gate" = must run on the RTX 4070 target.
+
+| Stage | Sandbox verification | GPU / external gate |
+|---|---|---|
+| 1 Backbone/encoder | `backbone_pretrained` wired (`models/backbone.py`, train.yaml) | synthetic PASS on target (grads reach backbone) |
+| 2 Two-level decoding | `edge_query_fusion: sum` + `edge_proj` (garment_detr_2d.py:64-65,115) | synthetic PASS (panel/pose/edge grads nonzero) |
+| 3 RT/Bézier heads | output shapes via smoke tests | overfit log shape/loss sanity |
+| 4 Eq. (2) losses | fp32 wrapper, `triu offset 1`, B(0.5) — verify_audit_patches 28/28 | overfit: L_shape/L_loop/L_RT/L_stitch/L_SMPL all decrease |
+| 5 Stitch decode/grouping | single `greedy_stitch_decode` shared by dataset + criterion; pure tests 32/32 | validation stitch F1 |
+| 6 Training recipe | configs assert B=512 paper / B=64 1-GPU (lr 3.5e-5, accum 16, AMP fp16); scheduler counts optimizer steps | full run peak VRAM ≲7,800 MB |
+| 7 Inference/export | `--unseen` + `--no-wandb` defined (inference.py:40-41); render/reproduce tools tested | export + sim_qa on target predictions |
+| 8 Table 2 metrics | PanelVertsL2/UniversalL2/numbers accuracy + direct P/R/F1 (pure-tested) | validation vs Table 2 ranges; baselines in own envs |
+| 9 Ablations | 4 configs parse; one_level/plain-shape switches verified | each ablation trains unchanged |
+| 10 Texture/study | texture_synthesis compiles; diffusers UNet2DModel path present | DensePose + licensed textiles + human subjects |
+
+Test suite: `tests/test_paper_parity_pure.py` 32/32, `tests/verify_audit_patches.py`
+28/28, repo-wide `py_compile` clean. Next target-machine gate is Stage 6:
+`gpu_smoke.py --overfit-only --steps 200` with the `/mnt/d/hf-dataset` roots.
