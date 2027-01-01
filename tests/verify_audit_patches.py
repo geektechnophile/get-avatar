@@ -110,6 +110,10 @@ def main():
           'ThreadPoolExecutor' in dataset and 'SEW_DATASET_SCAN_WORKERS' in dataset
           and 'GarmentDetrDataset::Scan {' in dataset and 'ETA' in dataset)
 
+    check('dataset scan: scandir enumeration + 5s timer progress thread',
+          'os.scandir(self.root_path)' in dataset and '_progress_thread' in dataset
+          and 'Scan starting: listing' in dataset)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

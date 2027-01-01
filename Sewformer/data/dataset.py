@@ -6,6 +6,7 @@ import shutil
 import glob
 from PIL import Image
 import random
+import threading
 import time
 
 import torch
@@ -48,7 +49,15 @@ class GarmentDetrDataset(Dataset):
         
 
         try:
-            folders = [folder for folder in os.listdir(self.root_path) if os.path.isdir(os.path.join(self.root_path, folder))]
+            # Enumerate with scandir (DirEntry.is_dir uses cached d_type, no
+            # per-folder stat) and announce immediately: on slow mounts the
+            # old listdir+isdir pre-pass was itself minutes of silence.
+            _enum_t0 = time.time()
+            print("GarmentDetrDataset::Scan starting: listing {} ...".format(self.root_path), flush=True)
+            with os.scandir(self.root_path) as _it:
+                folders = [entry.name for entry in _it if entry.is_dir()]
+            print("GarmentDetrDataset::Scan found {} folders in {:.1f}s".format(
+                len(folders), time.time() - _enum_t0), flush=True)
 
             def _scan_folder(folder):
                 # One garment folder -> its datapoints. Pure filesystem I/O
@@ -79,34 +88,46 @@ class GarmentDetrDataset(Dataset):
             _workers = max(1, int(os.environ.get("SEW_DATASET_SCAN_WORKERS", "16")))
             _results = [None] * len(folders)
             _total = len(folders)
-            _step = max(1, _total // 20) if _total else 1
             _t0 = time.time()
-            print("GarmentDetrDataset::Scan {} folders with {} workers (progress every {})...".format(
-                _total, _workers, _step), flush=True)
+            print("GarmentDetrDataset::Scan {} folders with {} workers...".format(
+                _total, _workers), flush=True)
             _done = 0
+            _stop_evt = threading.Event()
 
             def _report_progress():
                 _elapsed = time.time() - _t0
-                _eta = (_elapsed * (_total - _done) / _done) if _done else 0.0
-                print("GarmentDetrDataset::Scan {}/{} folders ({:.0f}%, elapsed {:.0f}s, ETA {:.0f}s)".format(
-                    _done, _total, 100.0 * _done / max(1, _total), _elapsed, _eta), flush=True)
+                if _done:
+                    _eta_s = "{:.0f}s".format(_elapsed * (_total - _done) / _done)
+                else:
+                    _eta_s = "unknown"
+                print("GarmentDetrDataset::Scan {}/{} folders ({:.1f}%, elapsed {:.0f}s, ETA {})".format(
+                    _done, _total, 100.0 * _done / max(1, _total), _elapsed, _eta_s), flush=True)
 
-            if _workers > 1 and _total > 1:
-                from concurrent.futures import ThreadPoolExecutor, as_completed
-                with ThreadPoolExecutor(max_workers=_workers) as _pool:
-                    _futures = {_pool.submit(_scan_folder, folder): _idx
-                                for _idx, folder in enumerate(folders)}
-                    for _fut in as_completed(_futures):
-                        _results[_futures[_fut]] = _fut.result()
+            def _progress_thread():
+                # 5s ticker: progress is time-based, not completion-count
+                # based, so the terminal always shows a live timer + ETA.
+                while not _stop_evt.wait(5):
+                    _report_progress()
+
+            _ticker = threading.Thread(target=_progress_thread, daemon=True)
+            _ticker.start()
+            try:
+                if _workers > 1 and _total > 1:
+                    from concurrent.futures import ThreadPoolExecutor, as_completed
+                    with ThreadPoolExecutor(max_workers=_workers) as _pool:
+                        _futures = {_pool.submit(_scan_folder, folder): _idx
+                                    for _idx, folder in enumerate(folders)}
+                        for _fut in as_completed(_futures):
+                            _results[_futures[_fut]] = _fut.result()
+                            _done += 1
+                else:
+                    for _idx, folder in enumerate(folders):
+                        _results[_idx] = _scan_folder(folder)
                         _done += 1
-                        if _done % _step == 0 or _done == _total:
-                            _report_progress()
-            else:
-                for _idx, folder in enumerate(folders):
-                    _results[_idx] = _scan_folder(folder)
-                    _done += 1
-                    if _done % _step == 0 or _done == _total:
-                        _report_progress()
+            finally:
+                _stop_evt.set()
+                _ticker.join(timeout=1)
+            _report_progress()
             for folder, points in zip(folders, _results):
                 self.dataset_start_ids.append((folder, len(self.datapoints_names)))
                 self.datapoints_names += (points or [])
