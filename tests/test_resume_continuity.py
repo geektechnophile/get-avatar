@@ -22,8 +22,14 @@ import random
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__))), "Sewformer"))
+_REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(_REPO, "Sewformer"))
+# trainer.py -> data.dataset imports `customconfig`, which lives in
+# SewFactory/packages (train.py adds it to sys.path; replicate here).
+for _cand in (os.path.join(_REPO, "SewFactory", "packages"),
+              os.path.join(os.path.dirname(_REPO), "SewFactory", "packages")):
+    if os.path.isdir(_cand) and _cand not in sys.path:
+        sys.path.insert(0, _cand)
 
 try:
     import torch
