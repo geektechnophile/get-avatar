@@ -114,6 +114,10 @@ def main():
           'os.scandir(self.root_path)' in dataset and '_progress_thread' in dataset
           and 'Scan starting: listing' in dataset)
 
+    check('model forward moves GT stitch tensors to model device before gather',
+          'gt_stitches.to(output_edge_embed.device)' in detr
+          and 'gt_edge_mask.to(output_edge_embed.device)' in detr)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

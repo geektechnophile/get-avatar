@@ -154,7 +154,12 @@ class GarmentDETRv6(nn.Module):
             # use_gt = random.random() < self.edge_kwargs["gt_prob"] if "gt_prob" in self.edge_kwargs else False
             
             if gt_stitches is not None:
-
+                # Collated GT batches arrive on CPU (pin_memory only); the
+                # gather below runs on the model's device, so move the
+                # stitch indices/mask there first (trainer + smoke paths).
+                gt_stitches = gt_stitches.to(output_edge_embed.device)
+                if gt_edge_mask is not None:
+                    gt_edge_mask = gt_edge_mask.to(output_edge_embed.device)
                 stitch_edges = gt_stitches 
                 edge_node_features = torch.gather(output_edge_embed, 1, stitch_edges.unsqueeze(-1).expand(-1, -1, output_edge_embed.shape[-1]).long())
                 edge_node_features = edge_node_features.masked_fill(gt_edge_mask.unsqueeze(-1).expand(-1, -1, output_edge_embed.shape[-1]) == 0, 0)
