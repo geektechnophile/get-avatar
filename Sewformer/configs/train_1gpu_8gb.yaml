@@ -136,10 +136,13 @@ trainer:
   grad_accum_steps: 16        # effective batch = 4 * 16 = 64 (single GPU)
   amp: true
   amp_dtype: float16
-  amp_init_scale: 64.0         # NOT the 65536 default: real loss ~1100 makes
-                               # scaled fp16 activation grads overflow (inf) until
-                               # the scaler halves its way down to 64 (10 wasted
-                               # steps, observed on the RTX 4070 overfit log).
+  amp_init_scale: 32.0         # NOT the 65536 default: real loss ~1100 makes
+                               # scaled fp16 activation grads overflow (inf).
+                               # Measured on RTX 4070 overfit: 65536 wastes 10
+                               # steps halving to 64; 64 still spikes (1/200
+                               # steps, grad-norm spikes 2000-6600) -> init 32.
+                               # Scaler grows x2 per 2000 finite steps in
+                               # training; occasional backoff+skip is normal.
   devices:
   - 0
   without_matcher: true

@@ -467,12 +467,14 @@ class TrainerDetr(Trainer):
         _accum = max(1, int(self.setup.get("grad_accum_steps", 1)))
         # GradScaler only for fp16 (bf16 range == fp32, scaling is a no-op risk)
         _scaler_enabled = (_amp_enabled and _amp_dtype == torch.float16)
-        # init_scale 64 (config amp_init_scale), NOT PyTorch's 65536 default:
+        # init_scale 32 (config amp_init_scale), NOT PyTorch's 65536 default:
         # this model's loss is ~1100 initially, so scale*loss-grads overflow
-        # fp16 activation range -> inf grads -> the scaler skips ~10 steps
-        # while halving 65536->64 (scale 128 still infs, 64 is finite at the
-        # same params/loss — measured on the RTX 4070 overfit run).
-        _amp_init_scale = float(self.setup.get("amp_init_scale", 64.0))
+        # fp16 activation range -> inf grads. Measured on the RTX 4070:
+        # 65536 wastes 10 steps halving to 64; 64 still spikes on ~1/200
+        # steps (grad-norm spikes) and backs off to 32 — so start at 32.
+        # The scaler grows x2 after 2000 finite steps; rare backoff+skip
+        # steps during long training are normal GradScaler behavior.
+        _amp_init_scale = float(self.setup.get("amp_init_scale", 32.0))
         try:
             _scaler = torch.amp.GradScaler(device_type='cuda', init_scale=_amp_init_scale, enabled=_scaler_enabled)
         except (AttributeError, TypeError):
