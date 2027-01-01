@@ -126,6 +126,8 @@ NN:
 trainer:
   dry_run: false
   random_seed: 1
+  # Target machine: RTX 4070 Laptop 8GB / i9 / 32GB RAM / 1TB (docs/MACHINE_PROFILE.md);
+  # dataset on external SSD via /mnt/d/hf-dataset/sewfactory_data/sewfactory (WSL).
   # Single-GPU scaling of the paper recipe (B=512 @ lr 1e-4):
   # micro-batch 4 x grad_accum 16 = effective batch 64;
   # sqrt LR scaling for AdamW: lr = 1e-4 * sqrt(64/512) = 3.54e-5
