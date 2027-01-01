@@ -46,8 +46,14 @@ server is exposed through the live-preview URL automatically.
    the terminal CWD selector (relative to the current CWD; `~/…` paths
    inside this repo resolve against the repo root).
 3. **Quick-fire chips**: `nvidia-smi`, system snapshot, `git pull`,
-   synthetic GPU smoke, and the full 200-step real overfit command with
-   `/mnt/d/hf-dataset/...` paths prefilled.
+   synthetic GPU smoke, the full 200-step real overfit command with
+   `/mnt/d/hf-dataset/...` paths prefilled, and **📋 COPY LOGS** (right
+   after OVERFIT 200) which copies the entire terminal transcript —
+   including lines still typing in the queue — to the clipboard.
+4. **Retro typewriter printing**: every output line reveals
+   character-by-character with a blinking phosphor cursor (~180 chars/s;
+   speed auto-scales with backlog so heavy training logs never fall
+   minutes behind).
 
 ## API
 

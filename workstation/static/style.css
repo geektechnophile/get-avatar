@@ -197,6 +197,7 @@ body {
 .chip-teal { background: var(--teal); }
 .chip-pink { background: var(--pink); color: #fff; }
 .chip-purple { background: #b79bff; }
+.chip-cyan { background: #7df0ff; }
 
 /* ---------- screen ---------- */
 .screen {
@@ -223,6 +224,14 @@ body {
 .line.done-ok { color: var(--gold); border-top: 1px dashed rgba(255,211,77,.45); margin-top: 4px; padding-top: 4px; }
 .line.done-bad { color: #ff8a7a; border-top: 1px dashed rgba(255,83,71,.5); margin-top: 4px; padding-top: 4px; }
 .line .prompt-prefix { color: var(--pink); }
+.tw-cursor {
+  display: inline-block; width: .55em; height: 1em; margin-left: 1px;
+  background: var(--phosphor);
+  box-shadow: 0 0 8px rgba(105,255,170,.85);
+  vertical-align: -2px;
+  animation: twblink .8s steps(1) infinite;
+}
+@keyframes twblink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
 .scanlines {
   position: absolute; inset: 0; pointer-events: none;
   background: repeating-linear-gradient(0deg, transparent 0 2px, rgba(0,0,0,.22) 2px 4px);
@@ -289,5 +298,5 @@ body {
   .output { height: 42vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .scanbeam, .star, .job-status.running { animation: none; }
+  .scanbeam, .star, .job-status.running, .tw-cursor { animation: none; }
 }

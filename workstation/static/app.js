@@ -34,14 +34,143 @@
     return outputEl.scrollHeight - outputEl.scrollTop - outputEl.clientHeight < 90;
   }
 
+  /* ---- retro typewriter engine: lines reveal char-by-char with a
+     blinking phosphor cursor; speed auto-scales with backlog so heavy
+     logs (training) never fall minutes behind the real output ---- */
+  var typeQueue = [];
+  var typingItem = null;
+  var pendingChars = 0;
+  var BASE_CPS = 180;
+
   function appendLine(text, cls) {
-    var stick = nearBottom();
+    text = String(text);
+    typeQueue.push({ text: text, cls: cls || "" });
+    pendingChars += text.length + 1;
+    if (typeQueue.length > 600) flushTypeQueue(); // safety valve
+  }
+
+  function trimDom() {
+    while (outputEl.children.length > 4000) outputEl.removeChild(outputEl.firstChild);
+  }
+
+  function makeLineDiv(text, cls) {
     var div = document.createElement("div");
     div.className = "line" + (cls ? " " + cls : "");
     div.textContent = text;
     outputEl.appendChild(div);
-    while (outputEl.children.length > 4000) outputEl.removeChild(outputEl.firstChild);
+    return div;
+  }
+
+  function finishTypingItem(item) {
+    item.div.textContent = item.text; // drops the cursor span
+    pendingChars -= item.text.length + 1;
+    trimDom();
+  }
+
+  function flushTypeQueue() {
+    if (typingItem) { var it = typingItem; typingItem = null; finishTypingItem(it); }
+    while (typeQueue.length) {
+      var q = typeQueue.shift();
+      makeLineDiv(q.text, q.cls);
+      pendingChars -= q.text.length + 1;
+    }
+    trimDom();
+  }
+
+  function clearTerminal() {
+    typeQueue.length = 0;
+    typingItem = null;
+    pendingChars = 0;
+    outputEl.innerHTML = "";
+  }
+
+  function startTypingItem(next) {
+    var div = document.createElement("div");
+    div.className = "line" + (next.cls ? " " + next.cls : "");
+    var cursor = document.createElement("span");
+    cursor.className = "tw-cursor";
+    cursor.textContent = "▌";
+    div.textContent = "";
+    div.appendChild(cursor);
+    outputEl.appendChild(div);
+    return { text: next.text, cls: next.cls, div: div, cursor: cursor, pos: 0 };
+  }
+
+  function typeTick() {
+    if (!typingItem && !typeQueue.length) return;
+    var stick = nearBottom();
+    var cps = pendingChars > 20000 ? 25000
+      : pendingChars > 4000 ? 4000
+      : pendingChars > 1500 ? 1200 : BASE_CPS;
+    var budget = Math.max(1, Math.round(cps * 0.02)); // ~20ms ticks
+    while (budget > 0) {
+      if (!typingItem) {
+        if (!typeQueue.length) break;
+        typingItem = startTypingItem(typeQueue.shift());
+      }
+      var remain = typingItem.text.length - typingItem.pos;
+      var step = Math.min(budget, remain);
+      typingItem.pos += step;
+      budget -= step;
+      typingItem.div.textContent = typingItem.text.slice(0, typingItem.pos);
+      typingItem.div.appendChild(typingItem.cursor);
+      if (typingItem.pos >= typingItem.text.length) {
+        var finished = typingItem;
+        typingItem = null;
+        finishTypingItem(finished);
+      } else if (step === 0) {
+        break;
+      }
+    }
     if (stick) outputEl.scrollTop = outputEl.scrollHeight;
+  }
+  setInterval(typeTick, 20);
+
+  /* ---- COPY LOGS: full transcript incl. not-yet-typed queued lines ---- */
+  function collectLogs() {
+    var parts = [];
+    for (var i = 0; i < outputEl.children.length; i++) {
+      parts.push(outputEl.children[i].textContent.replace(/▌$/, ""));
+    }
+    if (typingItem && parts.length) parts[parts.length - 1] = typingItem.text;
+    typeQueue.forEach(function (it) { parts.push(it.text); });
+    return parts.join("\n");
+  }
+
+  function copyLogs() {
+    var text = collectLogs();
+    var btn = $("btn-copy-logs");
+    if (!text.trim()) {
+      appendLine("[copy] terminal is empty — nothing to copy yet", "sys");
+      return;
+    }
+    function done() {
+      appendLine("[copied " + text.split("\n").length + " lines · " + text.length + " chars to clipboard]", "sys");
+      if (btn) {
+        var old = btn.innerHTML;
+        btn.textContent = "✓ COPIED!";
+        setTimeout(function () { btn.innerHTML = old; }, 1400);
+      }
+    }
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) done();
+      else appendLine("[copy] clipboard blocked by browser — select the text manually", "err");
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
   }
 
   function setRunning(running) {
@@ -273,7 +402,7 @@
 
   function runLocal(cmd) {
     if (handleCdOnly(cmd)) return true;
-    if (cmd === "clear") { outputEl.innerHTML = ""; return true; }
+    if (cmd === "clear") { clearTerminal(); return true; }
     if (cmd === "help") {
       appendLine(promptPrefix + " " + cmd, "echo");
       [
@@ -321,7 +450,7 @@
       }
     } else if (e.ctrlKey && (e.key === "l" || e.key === "L")) {
       e.preventDefault();
-      outputEl.innerHTML = "";
+      clearTerminal();
     } else if (e.ctrlKey && (e.key === "c" || e.key === "C")) {
       if (currentJob) { e.preventDefault(); stopCurrentJob(); }
     }
@@ -329,6 +458,7 @@
 
   document.querySelectorAll(".chip").forEach(function (chip) {
     chip.addEventListener("click", function () {
+      if (!chip.getAttribute("data-cmd")) return; // e.g. COPY LOGS chip
       var cwd = chip.getAttribute("data-cwd");
       if (cwd !== null && cwd !== undefined) cwdSelect.value = cwd;
       runCommand(chip.getAttribute("data-cmd"), cwd || undefined);
@@ -337,7 +467,8 @@
   });
 
   stopBtn.addEventListener("click", stopCurrentJob);
-  clearBtn.addEventListener("click", function () { outputEl.innerHTML = ""; inputEl.focus(); });
+  clearBtn.addEventListener("click", function () { clearTerminal(); inputEl.focus(); });
+  $("btn-copy-logs").addEventListener("click", copyLogs);
   outputEl.addEventListener("click", function () { inputEl.focus(); });
 
   /* Multi-line paste: a single-line <input> would collapse newlines and

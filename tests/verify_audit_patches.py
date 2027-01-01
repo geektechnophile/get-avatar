@@ -143,6 +143,12 @@ def main():
           'addEventListener("paste"' in _appjs and 'commandQueue' in _appjs
           and 'handleCdOnly' in _appjs)
 
+    _whtml = read('workstation/static/index.html')
+    check('copy-logs chip after OVERFIT 200 + typewriter cursor/CSS/engine',
+          _whtml.index('OVERFIT 200') < _whtml.index('btn-copy-logs')
+          and '.tw-cursor' in read('workstation/static/style.css')
+          and 'typeQueue' in _appjs and 'collectLogs' in _appjs)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
