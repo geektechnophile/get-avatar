@@ -188,7 +188,7 @@ def main():
           'def _is_offline(self):' in read('Sewformer/experiment.py'))
     check('save_checkpoint skips upload wait offline',
           'if wait_for_upload and not self._is_offline():' in read('Sewformer/experiment.py'))
-    check('dry-run startup tool exists', os.path.isfile(os.path.join(ROOT, 'tools', 'dry_run_startup.py')).is_file())
+    check('dry-run startup tool exists', os.path.isfile(os.path.join(ROOT, 'tools', 'dry_run_startup.py')))
     check('dry-run tool referenced in machine profile',
           'dry_run_startup.py' in read('docs/MACHINE_PROFILE.md'))
 
