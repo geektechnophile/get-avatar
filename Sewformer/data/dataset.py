@@ -631,8 +631,18 @@ class GarmentDetrDataset(Dataset):
             idx = idx.tolist()
         datapoint_name, smpl_name, gt_folder = self.datapoints_names[idx]
         data_prop_fn = os.path.join(os.path.dirname(gt_folder), "data_props.json")
-        with open(data_prop_fn, 'r') as f:
-            data_props = json.load(f)
+        # data_props.json is per garment folder (~48 datapoints share one):
+        # memoize by path so the group-disjoint split opens ~13.7k files
+        # instead of 657k (identical values; callers never mutate it).
+        _props_cache = getattr(self, "_data_props_cache", None)
+        if _props_cache is None:
+            _props_cache = self._data_props_cache = {}
+        if data_prop_fn in _props_cache:
+            data_props = _props_cache[data_prop_fn]
+        else:
+            with open(data_prop_fn, 'r') as f:
+                data_props = json.load(f)
+            _props_cache[data_prop_fn] = data_props
         pose_fbx = data_props["body"]["name"].replace(data_props["body_path"] + "\\", "")
         spec_fns = list(data_props["garments"]["config"]["pattern_specs"].values())
         return pose_fbx, spec_fns, (datapoint_name, gt_folder)

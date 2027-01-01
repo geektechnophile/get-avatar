@@ -191,18 +191,30 @@ class RealisticDatasetDetrWrapper(object):
             seed = int(self.split_info.get('random_seed') or 0)
             print('RealisticDatasetDetrWrapper::Group-disjoint split ({}): valid {} / test {}'.format(
                 group_by, valid_frac, test_frac))
+            # Grouping reads per-datapoint info for the whole index: show a
+            # live ticker so this phase never looks hung (it previously ran
+            # silently for many minutes).
+            _t_split = time.time()
+            _n_split = len(self.dataset)
+            def _split_progress(done):
+                if done % 50000 == 0 and done:
+                    print('RealisticDatasetDetrWrapper::Split grouping {}/{} ({:.0f}%, elapsed {:.0f}s)'.format(
+                        done, _n_split, 100.0 * done / max(1, _n_split), time.time() - _t_split), flush=True)
             if group_by == 'topology':
                 group_of = {}
-                for idx in range(len(self.dataset)):
+                for idx in range(_n_split):
                     _, spec_fns, _ = self.dataset.get_item_infos(idx)
                     group_of[idx] = tuple(sorted(template_name_of(s) for s in spec_fns))
+                    _split_progress(idx + 1)
             else:
                 components = {}
-                for idx in range(len(self.dataset)):
+                for idx in range(_n_split):
                     pose_fbx, spec_fns, _ = self.dataset.get_item_infos(idx)
                     components[idx] = {'pose': pose_fbx,
                                        'garment': tuple(sorted(spec_fns))}
+                    _split_progress(idx + 1)
                 group_of = merge_component_keys(components)
+            print('RealisticDatasetDetrWrapper::Split grouping done in {:.1f}s'.format(time.time() - _t_split), flush=True)
             train_ids, valid_ids, test_ids = group_disjoint_split(
                 group_of, valid_frac=valid_frac, test_frac=test_frac, seed=seed)
             self.training = Subset(self.dataset, train_ids)

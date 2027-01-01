@@ -169,6 +169,10 @@ def main():
           'btn-enter' in _whtml and 'btn-enter' in _appjs
           and 'document.addEventListener("keydown"' in _appjs)
 
+    check('split grouping: data_props memoized per folder + progress ticker',
+          '_data_props_cache' in dataset
+          and 'Split grouping' in read('Sewformer/data/wrapper.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
