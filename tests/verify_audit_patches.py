@@ -106,6 +106,10 @@ def main():
     check('gpu_smoke: no silent CPU fallback + query grad norms',
           '--allow-cpu' in smoke and '_query_grad_norms' in smoke and 'q_panel' in smoke)
 
+    check('dataset scan is parallel with terminal progress',
+          'ThreadPoolExecutor' in dataset and 'SEW_DATASET_SCAN_WORKERS' in dataset
+          and 'GarmentDetrDataset::Scan {' in dataset and 'ETA' in dataset)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

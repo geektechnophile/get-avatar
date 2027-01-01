@@ -49,19 +49,68 @@ class GarmentDetrDataset(Dataset):
 
         try:
             folders = [folder for folder in os.listdir(self.root_path) if os.path.isdir(os.path.join(self.root_path, folder))]
-            for folder in folders:
+
+            def _scan_folder(folder):
+                # One garment folder -> its datapoints. Pure filesystem I/O
+                # (listdir + exists stats), safe to run in a thread pool.
+                try:
+                    renders_dir = os.path.join(self.root_path, folder, "renders")
+                    if os.path.exists(renders_dir):
+                        gt_folder = os.path.join(self.root_path, folder, "static")
+                        points = []
+                        for fn in os.listdir(renders_dir):
+                            if fn.endswith(".png"):
+                                img_name = os.path.join(self.sim_root, folder, fn)
+                                if os.path.exists(img_name):
+                                    points.append((img_name, None, gt_folder))
+                        return points
+                    return [(None, None, os.path.join(self.root_path, folder))]
+                except Exception as scan_err:
+                    # One bad folder must not abort the whole index build.
+                    print("GarmentDetrDataset::ScanWarning::folder {} failed: {}".format(folder, scan_err), flush=True)
+                    return []
+
+            # Parallel scan with terminal progress: on slow mounts (WSL
+            # /mnt/d over an external SSD) the serial listdir+stat walk over
+            # ~10k folders x ~100 renders is tens of minutes; threads make
+            # it I/O-latency-bound instead. Results are reassembled in the
+            # original folder order, so datapoints ordering is unchanged.
+            # Override worker count with SEW_DATASET_SCAN_WORKERS.
+            _workers = max(1, int(os.environ.get("SEW_DATASET_SCAN_WORKERS", "16")))
+            _results = [None] * len(folders)
+            _total = len(folders)
+            _step = max(1, _total // 20) if _total else 1
+            _t0 = time.time()
+            print("GarmentDetrDataset::Scan {} folders with {} workers (progress every {})...".format(
+                _total, _workers, _step), flush=True)
+            _done = 0
+
+            def _report_progress():
+                _elapsed = time.time() - _t0
+                _eta = (_elapsed * (_total - _done) / _done) if _done else 0.0
+                print("GarmentDetrDataset::Scan {}/{} folders ({:.0f}%, elapsed {:.0f}s, ETA {:.0f}s)".format(
+                    _done, _total, 100.0 * _done / max(1, _total), _elapsed, _eta), flush=True)
+
+            if _workers > 1 and _total > 1:
+                from concurrent.futures import ThreadPoolExecutor, as_completed
+                with ThreadPoolExecutor(max_workers=_workers) as _pool:
+                    _futures = {_pool.submit(_scan_folder, folder): _idx
+                                for _idx, folder in enumerate(folders)}
+                    for _fut in as_completed(_futures):
+                        _results[_futures[_fut]] = _fut.result()
+                        _done += 1
+                        if _done % _step == 0 or _done == _total:
+                            _report_progress()
+            else:
+                for _idx, folder in enumerate(folders):
+                    _results[_idx] = _scan_folder(folder)
+                    _done += 1
+                    if _done % _step == 0 or _done == _total:
+                        _report_progress()
+            for folder, points in zip(folders, _results):
                 self.dataset_start_ids.append((folder, len(self.datapoints_names)))
-                if os.path.exists(os.path.join(self.root_path, folder, "renders")):
-                    gt_folder = os.path.join(self.root_path, folder, "static")
-                    img_names = [os.path.join(self.sim_root, folder, fn) for fn in os.listdir(os.path.join(self.root_path, folder, "renders")) if fn.endswith(".png")]
-                    for img_name in img_names:
-                        if os.path.exists(img_name):
-                            merge_names = [(img_name, None, gt_folder)]
-                            self.datapoints_names += merge_names
-                else:
-                    gt_folder = os.path.join(self.root_path, folder)
-                    merge_names = [(None, None, gt_folder)]
-                    self.datapoints_names += merge_names
+                self.datapoints_names += (points or [])
+            print("GarmentDetrDataset::Scan done in {:.1f}s".format(time.time() - _t0), flush=True)
         except Exception as e:
             print(e)
         
