@@ -176,6 +176,7 @@ body {
 .arcade-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.65); }
 .arcade-btn:disabled { opacity: .35; cursor: not-allowed; }
 .btn-type { background: var(--teal); }
+.btn-alerts { background: #ffe9a8; }
 .btn-stop { background: var(--pink); }
 .btn-clear { background: var(--gold); }
 
@@ -244,6 +245,11 @@ body {
 }
 @keyframes beam { from { top: -70px; } to { top: 105%; } }
 
+.crt.notify-ok { animation: notifyGlowOk .8s ease-in-out 3; }
+.crt.notify-bad { animation: notifyGlowBad .8s ease-in-out 3; }
+@keyframes notifyGlowOk { 50% { box-shadow: 0 10px 0 rgba(0,0,0,.5), 0 0 46px rgba(255,211,77,.95), inset 0 0 0 3px rgba(255,211,77,.65); } }
+@keyframes notifyGlowBad { 50% { box-shadow: 0 10px 0 rgba(0,0,0,.5), 0 0 46px rgba(255,83,71,.95), inset 0 0 0 3px rgba(255,83,71,.7); } }
+
 /* ---------- input row ---------- */
 .term-input-row {
   display: flex; align-items: center; gap: 10px;
@@ -299,5 +305,5 @@ body {
   .output { height: 42vh; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .scanbeam, .star, .job-status.running, .tw-cursor { animation: none; }
+  .scanbeam, .star, .job-status.running, .tw-cursor, .crt.notify-ok, .crt.notify-bad { animation: none; }
 }

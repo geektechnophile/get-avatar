@@ -157,6 +157,11 @@ def main():
           'btn-type-speed' in _whtml and 'TYPE_MODES' in _appjs
           and 'cycleTypeSpeed' in _appjs and 'minCps' in _appjs)
 
+    check('completion alerts: transform sound + tab flash + Look-at-me voice',
+          'btn-alerts' in _whtml and 'Look at me' in _appjs
+          and 'notifyExecutionDone' in _appjs and 'document.title' in _appjs
+          and 'playTransformSound' in _appjs)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

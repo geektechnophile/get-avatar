@@ -57,6 +57,12 @@ server is exposed through the live-preview URL automatically.
    OFF (instant). Banner/echo/status lines keep a 90 cps floor so they
    never block output for minutes, and speed auto-scales with backlog
    (lag-capped catch-up) so heavy training logs never fall far behind.
+5. **Completion alerts**: when a job finishes, a Transformers-style sound
+   (servo sweep + metallic locking clunks + deep thunk, with a deep robotic
+   voice saying *"Look at me."*) plays, the tab title flashes
+   `✓ DONE`/`⚠ FAILED` and the favicon swaps to ✅/❌ until you focus the
+   tab — plus a gold/red CRT glow pulse, and a browser Notification if the
+   tab is hidden. The 🔔 ALERTS button mutes the sound (visual flash stays).
 
 ## API
 

@@ -19,6 +19,10 @@
   var promptPrefix = "user@workstation:~$";
   var commandQueue = [];     // pasted/queued lines run sequentially
   var repoRoot = "";         // filled from /api/stats (for cd resolution)
+  var audioCtx = null;
+  var soundEnabled = true;
+  var notifyTimer = null;
+  var origTitle = document.title;
 
   /* ---------------- helpers ---------------- */
   function fmtHMS(totalSeconds) {
@@ -281,6 +285,153 @@
       .then(function () { statsBusy = false; });
   }
 
+  /* ---- completion alerts: Transformers-style sound + tab flash ---- */
+  function ensureAudio() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    } catch (e) { return null; }
+  }
+
+  function requestNotifyPermission() {
+    try {
+      if ("Notification" in window && Notification.permission === "default") {
+        Notification.requestPermission();
+      }
+    } catch (e) { /* notifications unsupported/blocked: tab flash still works */ }
+  }
+
+  function metallicHit(ctx, t, freq, vol) {
+    var osc = ctx.createOscillator();
+    var g = ctx.createGain();
+    var f = ctx.createBiquadFilter();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.4), t + 0.12);
+    f.type = "bandpass";
+    f.frequency.value = freq * 2;
+    f.Q.value = 6;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    osc.connect(f); f.connect(g); g.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.18);
+  }
+
+  function playTransformSound() {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    var t0 = ctx.currentTime + 0.02;
+    // servo sweep up (parts moving into place)
+    var sweep = ctx.createOscillator();
+    var sg = ctx.createGain();
+    var sf = ctx.createBiquadFilter();
+    sweep.type = "sawtooth";
+    sweep.frequency.setValueAtTime(110, t0);
+    sweep.frequency.exponentialRampToValueAtTime(880, t0 + 0.45);
+    sf.type = "bandpass"; sf.frequency.value = 1200; sf.Q.value = 2;
+    sg.gain.setValueAtTime(0.0001, t0);
+    sg.gain.exponentialRampToValueAtTime(0.06, t0 + 0.08);
+    sg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
+    sweep.connect(sf); sf.connect(sg); sg.connect(ctx.destination);
+    sweep.start(t0); sweep.stop(t0 + 0.55);
+    // metallic clunks locking in, descending
+    metallicHit(ctx, t0 + 0.05, 1400, 0.18);
+    metallicHit(ctx, t0 + 0.18, 950, 0.20);
+    metallicHit(ctx, t0 + 0.32, 620, 0.22);
+    metallicHit(ctx, t0 + 0.48, 340, 0.25);
+    // deep locking thunk
+    var th = ctx.createOscillator();
+    var tg = ctx.createGain();
+    th.type = "sine";
+    th.frequency.setValueAtTime(110, t0 + 0.55);
+    th.frequency.exponentialRampToValueAtTime(42, t0 + 0.8);
+    tg.gain.setValueAtTime(0.0001, t0 + 0.55);
+    tg.gain.exponentialRampToValueAtTime(0.35, t0 + 0.6);
+    tg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.95);
+    th.connect(tg); tg.connect(ctx.destination);
+    th.start(t0 + 0.55); th.stop(t0 + 1.0);
+    // deep robotic voice: "Look at me."
+    try {
+      var u = new SpeechSynthesisUtterance("Look at me");
+      u.rate = 0.82; u.pitch = 0.35; u.volume = 1;
+      var vs = window.speechSynthesis.getVoices();
+      var v = null;
+      for (var i = 0; i < vs.length; i++) {
+        if (/^en[-_]/i.test(vs[i].lang) && /male|david|daniel|alex|george|brian/i.test(vs[i].name)) { v = vs[i]; break; }
+      }
+      if (!v) { for (var j = 0; j < vs.length; j++) { if (/^en[-_]/i.test(vs[j].lang)) { v = vs[j]; break; } } }
+      if (v) u.voice = v;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* speechSynthesis unavailable: clunks still play */ }
+  }
+
+  function setFavicon(content, isDefault) {
+    try {
+      var svg = isDefault
+        ? '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="20" fill="#121030"/><text x="50" y="74" font-size="74" font-family="Arial Black,Arial" font-weight="900" text-anchor="middle" fill="#ffd34d">0</text></svg>'
+        : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y="0.9em" font-size="90">' + content + '</text></svg>';
+      var link = document.querySelector('link[rel="icon"]');
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = "icon";
+        link.type = "image/svg+xml";
+        document.head.appendChild(link);
+      }
+      link.href = "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+    } catch (e) { /* favicon unsupported: title flash still works */ }
+  }
+
+  function stopNotifyVisual() {
+    if (notifyTimer) { clearInterval(notifyTimer); notifyTimer = null; }
+    document.title = origTitle;
+    setFavicon("0", true);
+  }
+
+  function startNotifyVisual(ok) {
+    stopNotifyVisual();
+    var doneTitle = ok ? "✓ DONE · WORKSTATION 00" : "⚠ FAILED · WORKSTATION 00";
+    var flip = false;
+    document.title = doneTitle;
+    setFavicon(ok ? "✅" : "❌", false);
+    notifyTimer = setInterval(function () {
+      flip = !flip;
+      document.title = flip ? origTitle : doneTitle;
+    }, 900);
+    try {
+      var crt = document.querySelector(".crt");
+      if (crt) {
+        crt.classList.remove("notify-ok"); crt.classList.remove("notify-bad");
+        crt.classList.add(ok ? "notify-ok" : "notify-bad");
+        setTimeout(function () { crt.classList.remove("notify-ok"); crt.classList.remove("notify-bad"); }, 2500);
+      }
+    } catch (e) { /* visual pulse optional */ }
+  }
+
+  function notifyExecutionDone(ok, command, elapsed) {
+    if (soundEnabled) playTransformSound();
+    startNotifyVisual(ok);
+    try {
+      if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+        new Notification(ok ? "✓ Execution done" : "⚠ Execution failed", {
+          body: command + " · " + elapsed + "s",
+          tag: "workstation-terminal"
+        });
+      }
+    } catch (e) { /* browser notification optional */ }
+  }
+
+  function toggleAlerts() {
+    soundEnabled = !soundEnabled;
+    var btn = $("btn-alerts");
+    if (btn) btn.textContent = soundEnabled ? "🔔 ALERTS ON" : "🔕 MUTED";
+    if (soundEnabled) ensureAudio();
+    appendLine("[completion alerts: " + (soundEnabled ? "sound ON — “Look at me” armed" : "muted (tab flash still on)") + "]", "sys");
+  }
+
   /* ---------------- job streaming ---------------- */
   function pollJob(job) {
     fetch("/api/jobs/" + job.id + "?since=" + job.cursor, { cache: "no-store" })
@@ -300,6 +451,7 @@
             "[" + (okExit ? "DONE" : "EXIT " + snap.exit_code) + " · " +
             snap.elapsed_s.toFixed(1) + "s · cwd " + snap.cwd + "]",
             okExit ? "done-ok" : "done-bad");
+          notifyExecutionDone(okExit, snap.command, snap.elapsed_s);
           currentJob = null;
           setRunning(false);
           processQueue();
@@ -453,6 +605,8 @@
   function submit(raw) {
     var cmd = (raw || "").trim();
     if (!cmd) return;
+    ensureAudio();              // user gesture: unlock WebAudio for the done-sound
+    requestNotifyPermission();  // prompt once (harmless if already decided)
     history.unshift(cmd);
     historyIdx = -1;
     if (runLocal(cmd)) return;
@@ -502,6 +656,10 @@
   clearBtn.addEventListener("click", function () { clearTerminal(); inputEl.focus(); });
   $("btn-copy-logs").addEventListener("click", copyLogs);
   $("btn-type-speed").addEventListener("click", cycleTypeSpeed);
+  $("btn-alerts").addEventListener("click", toggleAlerts);
+  window.addEventListener("focus", stopNotifyVisual);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) stopNotifyVisual(); });
+  setFavicon("0", true);
   outputEl.addEventListener("click", function () { inputEl.focus(); });
 
   /* Multi-line paste: a single-line <input> would collapse newlines and
