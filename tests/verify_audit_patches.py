@@ -229,6 +229,9 @@ def main():
           os.path.isfile(os.path.join(ROOT, 'tests', 'test_resume_continuity.py')))
     check('gpu_smoke benchmark flag', '--benchmark' in read('Sewformer/tools/gpu_smoke.py'))
 
+    check('warmup scheduler rebinds after_scheduler optimizer on load',
+          'after.optimizer = self.optimizer' in read('Sewformer/warm_cosine_scheduler.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

@@ -160,10 +160,16 @@ def main():
         failures.append("numpy RNG stream differs after resume: {!r} vs {!r}".format(np_a, np_c))
 
     # ---- GradScaler state round-trip (fp16 path; must survive resume) ----
+    def _cpu_scaler():
+        try:
+            return torch.amp.GradScaler(device_type="cpu", enabled=True, init_scale=32.0)
+        except TypeError:
+            return torch.GradScaler(init_scale=32.0, enabled=True)
+
     try:
-        s1 = torch.amp.GradScaler(device_type="cpu", enabled=True, init_scale=32.0)
+        s1 = _cpu_scaler()
         s1.load_state_dict({"scale": 64.0, "growth_tracker": 7})
-        s2 = torch.amp.GradScaler(device_type="cpu", enabled=True, init_scale=32.0)
+        s2 = _cpu_scaler()
         s2.load_state_dict(s1.state_dict())
         if float(s2.get_scale()) != 64.0:
             failures.append("GradScaler scale not restored: {!r}".format(float(s2.get_scale())))

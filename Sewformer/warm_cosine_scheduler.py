@@ -34,6 +34,17 @@ class GradualWarmupScheduler(_LRScheduler):
         else:
             return super(GradualWarmupScheduler, self).step(epoch)
 
+    def load_state_dict(self, state_dict):
+        super(GradualWarmupScheduler, self).load_state_dict(state_dict)
+        # The saved state carries after_scheduler as a pickled object bound
+        # to the ORIGINAL optimizer instance; after torch.load, post-warmup
+        # step() would write LRs into that stale optimizer copy and the live
+        # optimizer's LR would freeze at its load-time value (caught by
+        # tests/test_resume_continuity.py). Rebind to the live optimizer.
+        after = self.__dict__.get('after_scheduler')
+        if after is not None and hasattr(after, 'optimizer'):
+            after.optimizer = self.optimizer
+
 
 if __name__ == "__main__":
     lepoch = 200
