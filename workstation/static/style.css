@@ -175,6 +175,7 @@ body {
 }
 .arcade-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 rgba(0,0,0,.65); }
 .arcade-btn:disabled { opacity: .35; cursor: not-allowed; }
+.btn-type { background: var(--teal); }
 .btn-stop { background: var(--pink); }
 .btn-clear { background: var(--gold); }
 

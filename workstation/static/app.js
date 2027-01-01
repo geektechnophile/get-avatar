@@ -40,7 +40,18 @@
   var typeQueue = [];
   var typingItem = null;
   var pendingChars = 0;
-  var BASE_CPS = 180;
+  /* HUMAN ~12 chars/s (a brisk typist; classic typewriters are slower
+     still, but logs must stay readable — click TYPE to cycle modes).
+     lag = max acceptable display lag in seconds before catch-up speed
+     takes over, so long training logs never fall minutes behind. */
+  var TYPE_MODES = [
+    { name: "HUMAN", cps: 12, lag: 30 },
+    { name: "RETRO", cps: 45, lag: 10 },
+    { name: "FAST", cps: 180, lag: 4 },
+    { name: "OFF", cps: 0, lag: 0 }
+  ];
+  var typeModeIdx = 0;
+  var typeCredit = 0; // fractional char budget (12 cps must not round to 50 cps/tick)
 
   function appendLine(text, cls) {
     text = String(text);
@@ -93,16 +104,28 @@
     div.textContent = "";
     div.appendChild(cursor);
     outputEl.appendChild(div);
-    return { text: next.text, cls: next.cls, div: div, cursor: cursor, pos: 0 };
+    // banner/echo/status lines keep a lively floor so they never block
+    // real output for minutes at HUMAN speed
+    var minCps = next.cls ? 90 : 0;
+    return { text: next.text, cls: next.cls, div: div, cursor: cursor, pos: 0, minCps: minCps };
   }
 
   function typeTick() {
     if (!typingItem && !typeQueue.length) return;
     var stick = nearBottom();
-    var cps = pendingChars > 20000 ? 25000
-      : pendingChars > 4000 ? 4000
-      : pendingChars > 1500 ? 1200 : BASE_CPS;
-    var budget = Math.max(1, Math.round(cps * 0.02)); // ~20ms ticks
+    var mode = TYPE_MODES[typeModeIdx];
+    var cps;
+    if (mode.cps === 0 || pendingChars > 20000) {
+      cps = 25000; // OFF, or huge backlog: flush at max speed
+    } else {
+      cps = Math.max(mode.cps, pendingChars / mode.lag,
+                     typingItem ? typingItem.minCps : 0);
+      if (pendingChars > 6000) cps = Math.max(cps, 2500);
+    }
+    typeCredit += cps * 0.02; // ~20ms ticks, fractional accumulation
+    var budget = Math.floor(typeCredit);
+    typeCredit -= budget;
+    if (budget <= 0) return;
     while (budget > 0) {
       if (!typingItem) {
         if (!typeQueue.length) break;
@@ -125,6 +148,15 @@
     if (stick) outputEl.scrollTop = outputEl.scrollHeight;
   }
   setInterval(typeTick, 20);
+
+  function cycleTypeSpeed() {
+    typeModeIdx = (typeModeIdx + 1) % TYPE_MODES.length;
+    var m = TYPE_MODES[typeModeIdx];
+    var btn = $("btn-type-speed");
+    if (btn) btn.textContent = "⌨ TYPE: " + m.name;
+    appendLine("[typewriter speed: " + m.name +
+               (m.cps ? " · " + m.cps + " chars/s" : " · instant") + "]", "sys");
+  }
 
   /* ---- COPY LOGS: full transcript incl. not-yet-typed queued lines ---- */
   function collectLogs() {
@@ -469,6 +501,7 @@
   stopBtn.addEventListener("click", stopCurrentJob);
   clearBtn.addEventListener("click", function () { clearTerminal(); inputEl.focus(); });
   $("btn-copy-logs").addEventListener("click", copyLogs);
+  $("btn-type-speed").addEventListener("click", cycleTypeSpeed);
   outputEl.addEventListener("click", function () { inputEl.focus(); });
 
   /* Multi-line paste: a single-line <input> would collapse newlines and

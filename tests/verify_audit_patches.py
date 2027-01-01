@@ -149,6 +149,13 @@ def main():
           and '.tw-cursor' in read('workstation/static/style.css')
           and 'typeQueue' in _appjs and 'collectLogs' in _appjs)
 
+    check('GradScaler init_scale=64 from config amp_init_scale (65536 default overflows fp16 at loss~1100)',
+          'init_scale=_amp_init_scale' in trainer and 'amp_init_scale' in trainer
+          and 'init_scale=_cfg_init_scale(cfg)' in smoke and 'scale={:.0f}' in smoke)
+    check('typewriter HUMAN default + TYPE toggle button wired',
+          'btn-type-speed' in _whtml and 'TYPE_MODES' in _appjs
+          and 'cycleTypeSpeed' in _appjs and 'minCps' in _appjs)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

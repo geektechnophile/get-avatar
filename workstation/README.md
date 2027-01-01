@@ -50,10 +50,13 @@ server is exposed through the live-preview URL automatically.
    `/mnt/d/hf-dataset/...` paths prefilled, and **📋 COPY LOGS** (right
    after OVERFIT 200) which copies the entire terminal transcript —
    including lines still typing in the queue — to the clipboard.
-4. **Retro typewriter printing**: every output line reveals
-   character-by-character with a blinking phosphor cursor (~180 chars/s;
-   speed auto-scales with backlog so heavy training logs never fall
-   minutes behind).
+4. **Retro typewriter printing at human speed**: every output line reveals
+   character-by-character with a blinking phosphor cursor. Default is
+   **HUMAN (~12 chars/s**, a brisk typist); the **⌨ TYPE** button in the
+   terminal top bar cycles HUMAN → RETRO (45 cps) → FAST (180 cps) →
+   OFF (instant). Banner/echo/status lines keep a 90 cps floor so they
+   never block output for minutes, and speed auto-scales with backlog
+   (lag-capped catch-up) so heavy training logs never fall far behind.
 
 ## API
 

@@ -42,18 +42,29 @@ import models  # noqa: E402
 
 
 
-def _make_scaler(device, enabled):
+def _cfg_init_scale(cfg):
+    try:
+        return float(cfg["trainer"].get("amp_init_scale", 64.0))
+    except Exception:
+        return 64.0
+
+
+def _make_scaler(device, enabled, init_scale=64.0):
     """GradScaler factory mirroring trainer.py (fp16-only enablement is
-    decided by the caller); CPU GradScaler takes device positionally."""
+    decided by the caller); CPU GradScaler takes device positionally.
+    init_scale defaults to 64, not PyTorch's 65536: the real first-step
+    loss (~1100) overflows fp16 scaled activation grads at any larger
+    scale (128 still infs; 64 is finite at identical params — see the
+    NON-FINITE step counter in the overfit log)."""
     if device.type == "cuda":
         try:
-            return torch.amp.GradScaler(device_type="cuda", enabled=enabled)
+            return torch.amp.GradScaler(device_type="cuda", init_scale=init_scale, enabled=enabled)
         except (AttributeError, TypeError):
-            return torch.GradScaler(enabled=enabled)
+            return torch.GradScaler(init_scale=init_scale, enabled=enabled)
     try:
-        return torch.amp.GradScaler(device.type, enabled=enabled)
+        return torch.amp.GradScaler(device.type, init_scale=init_scale, enabled=enabled)
     except (AttributeError, TypeError):
-        return torch.GradScaler(enabled=enabled)
+        return torch.GradScaler(init_scale=init_scale, enabled=enabled)
 
 def _peak_mb(device):
     return torch.cuda.max_memory_allocated(device) / (1024.0 * 1024.0) if device.type == "cuda" else float("nan")
@@ -101,7 +112,7 @@ def synthetic_check(model, criterion, device, cfg):
             + (out["edge_cls"].float() ** 2).mean() \
             + (out["edge_similarity"].float() ** 2).mean()
     all_ok = _finite("synthetic loss", loss)
-    scaler = _make_scaler(device, bool(use_amp and amp_dtype == torch.float16))
+    scaler = _make_scaler(device, bool(use_amp and amp_dtype == torch.float16), init_scale=_cfg_init_scale(cfg))
     scaler.scale(loss).backward()
     # Report UNSCALED grad norms: with fp16 GradScaler the raw .grad buffers
     # carry the dynamic loss scale (initially 65536), which inflates norms
@@ -242,7 +253,7 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
 
     amp_dtype = torch.float16 if str(tcfg.get("amp_dtype", "float16")).lower() in ("float16", "fp16") else torch.bfloat16
     use_amp = device.type == "cuda" and bool(tcfg.get("amp", True))
-    scaler = _make_scaler(device, bool(use_amp and amp_dtype == torch.float16))
+    scaler = _make_scaler(device, bool(use_amp and amp_dtype == torch.float16), init_scale=_cfg_init_scale(cfg))
     clip = float(tcfg.get("clip_max_norm", 0.0) or 0.0)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
@@ -292,10 +303,10 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
         history.append(vals)
         if step in (0, 1, 2, steps // 2, steps - 1) or (step + 1) % 25 == 0:
             print("  step {:4d} L_total={:.4f} L_shape={:.4f} L_loop={:.4f} L_RT={:.4f} "
-                  "L_stitch={:.4f} L_SMPL={:.4f} grad_norm={:.4f} q_panel={:.3g} q_pose={:.3g} peak_vram_mb={:.1f}".format(
+                  "L_stitch={:.4f} L_SMPL={:.4f} grad_norm={:.4f} q_panel={:.3g} q_pose={:.3g} scale={:.0f} peak_vram_mb={:.1f}".format(
                       step, vals["L_total"], vals["L_shape"], vals["L_loop"], vals["L_RT"],
                       vals["L_stitch"], vals["L_SMPL"], vals["grad_norm"], vals["q_panel_grad"],
-                      vals["q_pose_grad"], vals["peak_vram_mb"]))
+                      vals["q_pose_grad"], float(scaler.get_scale()), vals["peak_vram_mb"]))
     first = sum(h["L_total"] for h in history[:10]) / min(10, len(history))
     last = sum(h["L_total"] for h in history[-10:]) / min(10, len(history))
     print("  first10_mean={:.4f} last10_mean={:.4f} peak_vram_mb={:.1f}".format(first, last, _vram_mb()))

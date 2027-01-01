@@ -467,14 +467,20 @@ class TrainerDetr(Trainer):
         _accum = max(1, int(self.setup.get("grad_accum_steps", 1)))
         # GradScaler only for fp16 (bf16 range == fp32, scaling is a no-op risk)
         _scaler_enabled = (_amp_enabled and _amp_dtype == torch.float16)
+        # init_scale 64 (config amp_init_scale), NOT PyTorch's 65536 default:
+        # this model's loss is ~1100 initially, so scale*loss-grads overflow
+        # fp16 activation range -> inf grads -> the scaler skips ~10 steps
+        # while halving 65536->64 (scale 128 still infs, 64 is finite at the
+        # same params/loss — measured on the RTX 4070 overfit run).
+        _amp_init_scale = float(self.setup.get("amp_init_scale", 64.0))
         try:
-            _scaler = torch.amp.GradScaler(device_type='cuda', enabled=_scaler_enabled)
+            _scaler = torch.amp.GradScaler(device_type='cuda', init_scale=_amp_init_scale, enabled=_scaler_enabled)
         except (AttributeError, TypeError):
-            _scaler = torch.GradScaler(enabled=_scaler_enabled)
+            _scaler = torch.GradScaler(init_scale=_amp_init_scale, enabled=_scaler_enabled)
         _device_type = 'cuda' if torch.cuda.is_available() else 'cpu'
-        print('TrainerDetr::AMP enabled={} dtype={} grad_accum_steps={} '
+        print('TrainerDetr::AMP enabled={} dtype={} init_scale={} grad_accum_steps={} '
               'micro_batch={} effective_batch_per_process={}'.format(
-                  _amp_enabled, _amp_dtype, _accum,
+                  _amp_enabled, _amp_dtype, _amp_init_scale, _accum,
                   self.setup.get('batch_size'), int(self.setup.get('batch_size', 0)) * _accum))
 
         if (self.setup["multiprocess"] and self.device == 0) or not self.setup["multiprocess"]:
