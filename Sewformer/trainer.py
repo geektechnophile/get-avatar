@@ -185,8 +185,12 @@ class Trainer():
             start_epoch = 0
             # record configurations of data and model
             self.datawraper.save_to_wandb(self.experiment)
-            if hasattr(model.module, 'config'):
-                self.experiment.add_config('NN', model.module.config)  # save NN configuration
+            # model.module only exists under DDP; single-process runs pass
+            # the bare model, where model.module itself raises AttributeError
+            # (nn.Module.__getattr__) before hasattr can guard it.
+            _model_ref = model.module if hasattr(model, 'module') else model
+            if hasattr(_model_ref, 'config'):
+                self.experiment.add_config('NN', _model_ref.config)  # save NN configuration
             elif config is not None:
                 self.experiment.add_config('NN', config["NN"])
 

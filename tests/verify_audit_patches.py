@@ -177,6 +177,9 @@ def main():
     check('split save: data_configs dir created + list progress ticker',
           'os.makedirs(_save_dir, exist_ok=True)' in _wrapper and 'Saving split lists' in _wrapper)
 
+    check('single-process fit: _start_experiment unwraps model.module only if present',
+          '_model_ref = model.module if hasattr(model' in trainer)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 
