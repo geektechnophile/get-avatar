@@ -141,6 +141,7 @@ class GarmentDETRv6(nn.Module):
 
         out.update({"outlines": output_edges, "edge_cls": output_edge_cls})
 
+        _stitch_valid = None
         if return_stitches:
             pred_edge_prob = torch.sigmoid(output_edge_cls.squeeze(-1))
 
@@ -160,22 +161,29 @@ class GarmentDETRv6(nn.Module):
                 gt_stitches = gt_stitches.to(output_edge_embed.device)
                 if gt_edge_mask is not None:
                     gt_edge_mask = gt_edge_mask.to(output_edge_embed.device)
-                stitch_edges = gt_stitches 
+                    _stitch_valid = gt_edge_mask.bool()
+                stitch_edges = gt_stitches
                 edge_node_features = torch.gather(output_edge_embed, 1, stitch_edges.unsqueeze(-1).expand(-1, -1, output_edge_embed.shape[-1]).long())
-                edge_node_features = edge_node_features.masked_fill(gt_edge_mask.unsqueeze(-1).expand(-1, -1, output_edge_embed.shape[-1]) == 0, 0)
+                # NOTE: do NOT masked_fill padded rows to zero here. Zero
+                # rows make F.normalize backward explode (1/eps gain),
+                # overflowing fp16 activation grads -> NaN steps at AMP
+                # init. Padded similarities are zeroed after the bmm below
+                # instead (identical values, finite backward).
             else:
                 edge_node_features = torch.gather(output_edge_embed, 1, stitch_edges.unsqueeze(-1).expand(-1, -1, output_edge_embed.shape[-1]).long())
                 reindex_stitches = None
         else:
             edge_node_features = output_edge_embed
         
-        # eps floor 1e-6 (not default 1e-12): masked padded edges are exact
-        # zero rows; normalize backward divides by the clamped norm, and at
-        # 1e-12 that produced inf/NaN grads on the first overfit steps.
         edge_norm_features = F.normalize(edge_node_features, dim=-1, eps=1e-6)
         edge_similarity = torch.bmm(edge_norm_features, edge_norm_features.transpose(1, 2))
-        mask = torch.eye(edge_similarity.shape[1]).repeat(edge_similarity.shape[0], 1, 1).bool()
-        edge_similarity[mask] = 0
+        if _stitch_valid is not None:
+            # Zero similarities involving padded candidates (formerly done
+            # by zeroing their features pre-normalize; same result).
+            edge_similarity = edge_similarity.masked_fill(
+                ~_stitch_valid.unsqueeze(1) | ~_stitch_valid.unsqueeze(2), 0)
+        _eye = torch.eye(edge_similarity.shape[1], device=edge_similarity.device).bool()
+        edge_similarity = edge_similarity.masked_fill(_eye, 0)
         out.update({"edge_similarity": edge_similarity})
         
         return out

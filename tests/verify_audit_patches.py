@@ -125,6 +125,10 @@ def main():
     check('gpu_smoke fails on any non-finite-grad step',
           '_nonfinite_grad_steps' in smoke and 'NON-FINITE GRADS' in smoke)
 
+    check('no zero-row features into F.normalize (similarity masked instead)',
+          'edge_node_features.masked_fill' not in detr
+          and '~_stitch_valid.unsqueeze(1)' in detr)
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

@@ -301,7 +301,12 @@ def overfit_check(cfg, device, steps, batch_n, datasets_path, sim_root):
     print("  first10_mean={:.4f} last10_mean={:.4f} peak_vram_mb={:.1f}".format(first, last, _vram_mb()))
     print("  nonfinite_grad_steps={} {}".format(len(_nonfinite_grad_steps), _nonfinite_grad_steps[:10]))
     ok = (last < first) and not _nonfinite_grad_steps
-    print("OVERFIT:", "PASS" if ok else "FAIL (loss did not decrease)")
+    if ok:
+        print("OVERFIT: PASS")
+    elif _nonfinite_grad_steps:
+        print("OVERFIT: FAIL (non-finite grads on {} steps)".format(len(_nonfinite_grad_steps)))
+    else:
+        print("OVERFIT: FAIL (loss did not decrease)")
     return ok
 
 
