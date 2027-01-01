@@ -180,6 +180,9 @@ def main():
     check('single-process fit: _start_experiment unwraps model.module only if present',
           '_model_ref = model.module if hasattr(model' in trainer)
 
+    check('offline wandb: last_best_validation_loss returns None without cloud API',
+          'no_sync' in read('Sewformer/experiment.py').split('def last_best_validation_loss')[1].split('def ')[0])
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

@@ -137,9 +137,22 @@ class ExperimentWrappper(object):
     def last_best_validation_loss(self):
         """Id of the last epoch processed
             NOTE: only for experiments running\loaded from wandb
-        """
-        run = self._run_object()
-        return run.summary['best_valid_loss'] if 'best_valid_loss' in run.summary else None
+            Offline/no-sync runs (--no-wandb, WANDB_MODE dryrun/offline/
+            disabled) have no cloud run to query and wb.Api() raises
+            UsageError without an API key: a fresh local run simply has
+            no previous best loss yet, so return None (the fit loop then
+            treats the first validation epoch as best)."""
+        if getattr(self, "no_sync", False) or not getattr(self, "run_id", None):
+            return None
+        try:
+            run = self._run_object()
+        except Exception:
+            return None
+        summary = getattr(run, "summary", None) or {}
+        try:
+            return summary['best_valid_loss'] if 'best_valid_loss' in summary else None
+        except Exception:
+            return None
 
     def NN_config(self):
         """Run configuration params of NeuralNetwork model"""
