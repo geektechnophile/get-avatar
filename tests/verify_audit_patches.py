@@ -232,6 +232,14 @@ def main():
     check('warmup scheduler rebinds after_scheduler optimizer on load',
           'after.optimizer = self.optimizer' in read('Sewformer/warm_cosine_scheduler.py'))
 
+    # ==== poison-sample guard (gzipped body_info crashed long run) ====
+    check('dataset JSON loads handle gzipped .json files',
+          '_load_json_file' in read('Sewformer/data/dataset.py')
+          and 'gzip.decompress' in read('Sewformer/data/dataset.py'))
+    check('__getitem__ falls forward past poison samples',
+          'falling back to idx=' in read('Sewformer/data/dataset.py')
+          and 'def _getitem_impl(self, idx):' in read('Sewformer/data/dataset.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

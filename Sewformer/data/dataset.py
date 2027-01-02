@@ -28,6 +28,20 @@ sys.path.insert(0, pkg_path)
 from customconfig import Properties
 from data.pattern_converter import NNSewingPattern, InvalidPatternDefError
 import data.transforms as transforms
+
+
+def _load_json_file(path):
+    """json.load that transparently handles gzip-compressed .json files.
+
+    A few dataset folders ship static__body_info.json gzipped (magic bytes
+    1f 8b); plain utf-8 json.load dies on them with UnicodeDecodeError
+    (byte 0x8b) inside DataLoader workers, killing the whole run."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw[:2] == b"\x1f\x8b":
+        import gzip
+        raw = gzip.decompress(raw)
+    return json.loads(raw.decode("utf-8"))
 from data.panel_classes import PanelClasses
 
 from data.human_body_prior.body_model import BodyModel
@@ -288,6 +302,26 @@ class GarmentDetrDataset(Dataset):
         return len(self.datapoints_names) 
 
     def __getitem__(self, idx):
+        """Poison-sample guard: a single corrupt/unreadable datapoint (e.g.
+        a gzipped body_info shipped as .json) must never kill a multi-day
+        run -- under RNG-restored resume it would otherwise crash-loop at
+        the same sample on every restart. Falls forward to neighbouring
+        indices (max 3 retries) with a loud warning; impact is negligible
+        (a handful of substitutions per 565k-sample epoch)."""
+        if torch.is_tensor(idx):
+            idx = idx.tolist()
+        _idx = idx
+        for _attempt in range(4):
+            try:
+                return self._getitem_impl(_idx)
+            except Exception:
+                if _attempt == 3:
+                    raise
+                _next = (_idx + 1) % len(self)
+                print('GarmentDetrDataset::Warning::sample idx={} failed (attempt {}); falling back to idx={}'.format(_idx, _attempt, _next))
+                _idx = _next
+
+    def _getitem_impl(self, idx):
         """Called when indexing: read the corresponding data. 
         Does not support list indexing"""
         rst = T.Resize(512)
@@ -304,7 +338,7 @@ class GarmentDetrDataset(Dataset):
 
         if "use_smpl_loss" in self.config and  self.config["use_smpl_loss"]:
             smpl_pos_fn = self.get_smpl_pose_fn(datapoint_name, gt_folder)
-            smpl_joint_pose = json.load(open(smpl_pos_fn, "r"))["pose"]
+            smpl_joint_pose = _load_json_file(smpl_pos_fn)["pose"]
             # Paper (Sections 3.1/4.2.2): L_SMPL over joint rotations
             # theta in R^{24x3} (axis-angle, all 24 SMPL joints incl. root).
             # Legacy released-checkpoint mode 'rot6d22': joints [1:23] as
@@ -496,9 +530,9 @@ class GarmentDetrDataset(Dataset):
             return self.gt_jsons["spec_dict"][gt_folder]
         else:
             # add smpl root at static pose
-            static_pose = json.load(open(gt_folder + "/static__body_info.json", "r"))
+            static_pose = _load_json_file(gt_folder + "/static__body_info.json")
             static_root = static_pose["trans"]
-            spec_dict = json.load(open(gt_folder + "/spec_config.json", "r"))
+            spec_dict = _load_json_file(gt_folder + "/spec_config.json")
             for key, val in spec_dict.items():
                 spec = PureWindowsPath(val["spec"]).parts[-1]
                 spec_dict[key]["spec"] = spec

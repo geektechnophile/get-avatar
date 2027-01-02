@@ -233,6 +233,26 @@ def check_get_data_lists():
         report("FAIL", "get_data_lists creates ./data_configs and writes split file", repr(e))
 
 
+def check_gzip_json():
+    try:
+        import gzip as _gzip
+        fn_src = extract_method("Sewformer/data/dataset.py", "_load_json_file")
+        g = {"json": json}
+        exec(fn_src, g)
+        with tempfile.TemporaryDirectory() as td:
+            plain = os.path.join(td, "plain.json")
+            zipped = os.path.join(td, "zipped.json")
+            with open(plain, "w") as f:
+                json.dump({"trans": [1, 2, 3]}, f)
+            with _gzip.open(zipped, "wt") as f:
+                json.dump({"trans": [4, 5, 6]}, f)
+            assert g["_load_json_file"](plain)["trans"] == [1, 2, 3]
+            assert g["_load_json_file"](zipped)["trans"] == [4, 5, 6]
+        report("PASS", "_load_json_file handles plain + gzipped JSON (poison body_info)")
+    except Exception as e:
+        report("FAIL", "_load_json_file handles plain + gzipped JSON", repr(e))
+
+
 def check_offline_wandb_guards():
     try:
         fn_src = extract_method("Sewformer/experiment.py", "last_best_validation_loss")
@@ -398,6 +418,7 @@ def main(argv=None):
     check_system_json(args.strict_system)
     check_get_item_infos_cache()
     check_get_data_lists()
+    check_gzip_json()
     check_offline_wandb_guards()
     check_single_process_unwrap()
     check_static_patterns()
