@@ -240,6 +240,9 @@ def main():
           'falling back to idx=' in read('Sewformer/data/dataset.py')
           and 'def _getitem_impl(self, idx):' in read('Sewformer/data/dataset.py'))
 
+    check('trainer progress + checkpoint prints carry wall-clock timestamps',
+          "time.strftime('%Y-%m-%d %H:%M:%S')" in read('Sewformer/trainer.py'))
+
     print(f'All {len(CHECKS)} audit checks passed.')
     return 0
 

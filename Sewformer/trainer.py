@@ -658,7 +658,7 @@ class TrainerDetr(Trainer):
                                                            epoch - 1, i, _opt_done, log_step)
                             torch.save(_ck, _cktmp)
                             os.replace(_cktmp, _ckpath)
-                            print('TrainerDetr::local checkpoint saved (optimizer step {}, epoch {}, batch {}) -> {}'.format(_opt_done, epoch, i, _ckpath))
+                            print('[{}] TrainerDetr::local checkpoint saved (optimizer step {}, epoch {}, batch {}) -> {}'.format(time.strftime('%Y-%m-%d %H:%M:%S'), _opt_done, epoch, i, _ckpath))
                         except Exception:
                             traceback.print_exc()
                             print('TrainerDetr::Warning::local checkpoint save failed (continuing training)')
@@ -671,7 +671,7 @@ class TrainerDetr(Trainer):
                 _wb_log(loss_dict, step=log_step)
                 if iter_items % 10 == 0:
                     _el = time.time() - _epoch_t0
-                    _msg = f"epoch: {epoch:02d}, batch: {i:04d}, loss: {loss:.6f}, lr: {self.optimizer.param_groups[0]['lr']:.6f}, elapsed={_el:.0f}s"
+                    _msg = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] epoch: {epoch:02d}, batch: {i:04d}, loss: {loss:.6f}, lr: {self.optimizer.param_groups[0]['lr']:.6f}, elapsed={_el:.0f}s"
                     if _epoch_total and i > 0:
                         _per = _el / (i + 1)
                         _eta = _per * (_epoch_total - i - 1)
