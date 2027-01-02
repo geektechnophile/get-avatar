@@ -136,8 +136,8 @@ def check_config(datapoints):
     def eq(name, got, want):
         report("PASS" if got == want else "FAIL", "config %s == %s" % (name, want),
                "got %r (via %s)" % (got, v["_engine"]))
-    eq("batch_size", v["batch_size"], 4)
-    eq("grad_accum_steps", v["grad_accum_steps"], 16)
+    eq("batch_size", v["batch_size"], 8)
+    eq("grad_accum_steps", v["grad_accum_steps"], 8)
     eq("amp_init_scale", v["amp_init_scale"], 32.0)
     _ad = str(v.get("amp_dtype") or "").lower()
     report("PASS" if _ad in ("bfloat16", "bf16") else "FAIL",

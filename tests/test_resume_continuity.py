@@ -168,7 +168,10 @@ def main():
 
     try:
         s1 = _cpu_scaler()
-        s1.load_state_dict({"scale": 64.0, "growth_tracker": 7})
+        st = s1.state_dict()
+        st["scale"] = torch.full_like(st["scale"], 64.0) if isinstance(
+            st.get("scale"), torch.Tensor) else 64.0
+        s1.load_state_dict(st)
         s2 = _cpu_scaler()
         s2.load_state_dict(s1.state_dict())
         if float(s2.get_scale()) != 64.0:

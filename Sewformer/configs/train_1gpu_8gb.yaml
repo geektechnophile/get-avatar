@@ -135,11 +135,13 @@ trainer:
   # Target machine: RTX 4070 Laptop 8GB / i9 / 32GB RAM / 1TB (docs/MACHINE_PROFILE.md);
   # dataset on external SSD via /mnt/d/hf-dataset/sewfactory_data/sewfactory (WSL).
   # Single-GPU scaling of the paper recipe (B=512 @ lr 1e-4):
-  # micro-batch 4 x grad_accum 16 = effective batch 64;
+  # micro-batch 8 x grad_accum 8 = effective batch 64 (B8 chosen 2026-12-30:
+  # synthetic bf16 benchmark 303.5ms/step @ 4205MB vs B4 940.7ms @ 2433MB;
+  # B16 rejected at 7739MB peak -- too close to the 8GB limit for real loss).
   # sqrt LR scaling for AdamW: lr = 1e-4 * sqrt(64/512) = 3.54e-5
   # (backbone 1e-5 * sqrt(64/512) = 3.54e-6); rounded to 3.5e-5 / 3.5e-6.
-  batch_size: 4
-  grad_accum_steps: 16        # effective batch = 4 * 16 = 64 (single GPU)
+  batch_size: 8
+  grad_accum_steps: 8         # effective batch = 8 * 8 = 64 (single GPU); optimizer steps/epoch unchanged (8840)
   local_checkpoint_every_opt_steps: 250  # atomic checkpoints/last_checkpoint.pt (resume via NN.pre-trained)
   amp: true
   amp_dtype: bfloat16          # RTX 4070 (Ada/sm_89) native bf16: fp32 range,
